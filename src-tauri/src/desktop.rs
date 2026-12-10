@@ -584,6 +584,10 @@ pub async fn set_partner_visible(app: AppHandle, visible: bool) -> Result<(), St
         } else { reset_position(&window, LogicalSize::new(size.width as f64 / scale, size.height as f64 / scale))?; }
         #[cfg(windows)]
         clear_window_border(&window);
+        #[cfg(target_os = "macos")]
+        if app.state::<Desktop>().file.lock().unwrap().saved.macos_over_fullscreen {
+            crate::dock_menu::set_overlay(&window, true)?;
+        }
         window.show()
     }).await.map_err(|error| error.to_string())?.map_err(|error| error.to_string())
 }
@@ -689,15 +693,26 @@ fn tray_owner(tray: &TrayIcon) -> tauri::Result<windows::Win32::Foundation::HWND
 
 #[cfg(target_os = "macos")]
 fn set_over_fullscreen(app: &AppHandle, enabled: bool) -> tauri::Result<()> {
-    app.set_activation_policy(if enabled {
+    let previous = app.state::<Desktop>().file.lock().unwrap().saved.macos_over_fullscreen;
+    let mut applied = Vec::new();
+    for label in ["main", "pet-menu", "partner"] {
+        if let Some(window) = app.get_webview_window(label) {
+            if let Err(error) = crate::dock_menu::set_overlay(&window, enabled) {
+                for applied_window in applied {
+                    let _ = crate::dock_menu::set_overlay(&applied_window, previous);
+                }
+                return Err(error);
+            }
+            applied.push(window);
+        }
+    }
+    if let Err(error) = app.set_activation_policy(if enabled {
         tauri::ActivationPolicy::Accessory
     } else {
         tauri::ActivationPolicy::Regular
-    })?;
-    for label in ["main", "pet-menu"] {
-        if let Some(window) = app.get_webview_window(label) {
-            crate::dock_menu::set_overlay(&window, enabled)?;
-        }
+    }) {
+        for window in applied { let _ = crate::dock_menu::set_overlay(&window, previous); }
+        return Err(error);
     }
     Ok(())
 }
@@ -830,7 +845,17 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     app.on_menu_event(handle_menu_event);
     #[cfg(target_os = "macos")]
     if macos_over_fullscreen {
-        set_over_fullscreen(app.handle(), true)?;
+        if let Err(error) = set_over_fullscreen(app.handle(), true) {
+            // A previously enabled option must not prevent the app from starting.
+            eprintln!("failed to restore fullscreen overlay: {error}");
+            let _ = app.handle().set_activation_policy(tauri::ActivationPolicy::Regular);
+            let desktop = app.state::<Desktop>();
+            let mut file = desktop.file.lock().unwrap();
+            file.saved.macos_over_fullscreen = false;
+            if let Err(save_error) = file.save() {
+                eprintln!("failed to save fullscreen recovery: {save_error}");
+            }
+        }
     }
     #[cfg(target_os = "macos")]
     crate::dock_menu::install(app.handle());

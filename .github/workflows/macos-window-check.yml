@@ -1,0 +1,26 @@
+name: macOS window regression checks
+on:
+  push:
+    branches: ['fix/macos-fullscreen-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  overlay:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test native fullscreen window behavior
+        run: |
+          clang -fobjc-arc -fobjc-exceptions -fblocks -framework AppKit tests/macos-overlay.m src-tauri/src/dock_menu.m -o "$RUNNER_TEMP/macos-overlay-test"
+          "$RUNNER_TEMP/macos-overlay-test"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+      - name: Check macOS Rust bridge
+        run: cargo check --locked --manifest-path src-tauri/Cargo.toml
