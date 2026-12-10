@@ -24,6 +24,7 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
+          cache-on-failure: true
       - run: npm ci
       - run: npm test
       - name: Build universal app
@@ -31,7 +32,7 @@ jobs:
       - name: Verify both architectures
         run: |
           binary=src-tauri/target/universal-apple-darwin/release/bundle/macos/YIERBUBU.app/Contents/MacOS/yierbubu
-          lipo -verify_arch arm64 x86_64 "$binary"
+          lipo "$binary" -verify_arch arm64 x86_64
       - name: Bundle DMG
         run: npx tauri bundle --bundles dmg --target universal-apple-darwin || npx tauri bundle --bundles dmg --target universal-apple-darwin
       - name: Checksum
