@@ -1,0 +1,177 @@
+{
+  "referenceId": "40",
+  "sourceSha256": "9b843c43a49c634da2e4c7147e50a3dae825c6e24cd3f34298acfae67992ac50",
+  "operation": "Lossless GIF frame decoding only. Original RGB pixels unchanged. Exterior visibility is controlled by a runtime opacity mask.",
+  "frames": [
+    {
+      "frame": 0,
+      "durationMs": 90,
+      "rgbaSha256": "cd29438bf41c903f32dcf044fce05f92a3a1981147c0f6c3f6fddf09465da889"
+    },
+    {
+      "frame": 1,
+      "durationMs": 90,
+      "rgbaSha256": "d35c9c892306b6e40a6480267c7a72a196892a42b4e58e31ef7dd85713ce3c1f"
+    },
+    {
+      "frame": 2,
+      "durationMs": 90,
+      "rgbaSha256": "02041ff3291419a877bc5898b3a87ea9e630a984a3c443e526e2b8b3e10a4849"
+    },
+    {
+      "frame": 3,
+      "durationMs": 90,
+      "rgbaSha256": "1284aacbf50065de77de693d82047884fe3e356b67e74bb485a230ef687ad2e9"
+    },
+    {
+      "frame": 4,
+      "durationMs": 90,
+      "rgbaSha256": "c744b49c59b091833e4611d20a30086f13f81b6dd73ceb5ef3b97c13389f6369"
+    },
+    {
+      "frame": 5,
+      "durationMs": 90,
+      "rgbaSha256": "61da8e342a862cfdb77c329088bf4311bc7f0c106f6d8986555196699ebaf2e4"
+    },
+    {
+      "frame": 6,
+      "durationMs": 90,
+      "rgbaSha256": "f913fee811fe634d811a0a8c428b9c551ca50a2576a1e692d8d3e6fc1b298130"
+    },
+    {
+      "frame": 7,
+      "durationMs": 90,
+      "rgbaSha256": "ec58731a1e1b5d0e795a3977ee8e0c403ff416163ab8fb236de356e3e87ef2c4"
+    },
+    {
+      "frame": 8,
+      "durationMs": 90,
+      "rgbaSha256": "086b6fef342b3cb7dba4469a1f89fe10295adc5883a891c60b5788dcb9f6756b"
+    },
+    {
+      "frame": 9,
+      "durationMs": 90,
+      "rgbaSha256": "7ae6cb407e96d124c7e182551d3a8dc1bccc09c4223d8a8f593a3aeb5aeed8d4"
+    },
+    {
+      "frame": 10,
+      "durationMs": 90,
+      "rgbaSha256": "178af555d7ec65655d7472c04973c9cfe3a98b5e1dde3cac489fa961c3f84f83"
+    },
+    {
+      "frame": 11,
+      "durationMs": 90,
+      "rgbaSha256": "9ec094d080584e5409dca68683a175c69de5c42f87fbe1c0ac3f3888a31ca939"
+    },
+    {
+      "frame": 12,
+      "durationMs": 90,
+      "rgbaSha256": "9245d3f7093a4fe12ffb0caaff9dd3038f91c13c63052a9361ac4bc6b5afa3dc"
+    },
+    {
+      "frame": 13,
+      "durationMs": 90,
+      "rgbaSha256": "caa40e4487012e09c6178aa7108248136216c3427463adc93ab47e82f524e75b"
+    },
+    {
+      "frame": 14,
+      "durationMs": 90,
+      "rgbaSha256": "da1aa6bc2cb52497fe1e7c741f6a733c37ff13ae78b2eac43a7bc3bd71e40d21"
+    },
+    {
+      "frame": 15,
+      "durationMs": 90,
+      "rgbaSha256": "02086ba24ffec4463a117e3b828c0a7c8c48cb7b7ee4329829fc887d6e078018"
+    },
+    {
+      "frame": 16,
+      "durationMs": 90,
+      "rgbaSha256": "d896393a3f7a50e91e4a8776a912c897cb1f6fcfa59060e5c84edaaf9cee791a"
+    },
+    {
+      "frame": 17,
+      "durationMs": 90,
+      "rgbaSha256": "07b9569a6c3f6041fa51b3115d084f777c740cc4c2f9cc4bad306a3c4f86eb0c"
+    },
+    {
+      "frame": 18,
+      "durationMs": 90,
+      "rgbaSha256": "a2c1adfaa7cfacd9633d7e0ff2b28da71fc4f6bc80c5f0bad3162a52087c8ab5"
+    },
+    {
+      "frame": 19,
+      "durationMs": 90,
+      "rgbaSha256": "2ca950c00d69ef57165e80a4880a566be897b395bfc8f477b899887162f2685c"
+    },
+    {
+      "frame": 20,
+      "durationMs": 90,
+      "rgbaSha256": "cdb150a18e28cb7c17388813a322044424c15ac9e32828bff4e4b4f8588ce295"
+    },
+    {
+      "frame": 21,
+      "durationMs": 90,
+      "rgbaSha256": "8770adf2de186359a71c9ec9b4d99764a02e934c27d189acd5be9db480cfd93a"
+    },
+    {
+      "frame": 22,
+      "durationMs": 90,
+      "rgbaSha256": "eb58b52ec2bbfa6d3af71dfe4828b28b21af83903558b7a34da40a2b10d6f24e"
+    },
+    {
+      "frame": 23,
+      "durationMs": 90,
+      "rgbaSha256": "174a15ad676ce78f2875e3c83f63feb06746faa57d2dec0dcf3fac91844f1808"
+    },
+    {
+      "frame": 24,
+      "durationMs": 90,
+      "rgbaSha256": "d86362ccee9149ad12b40f64e423377623eb76fe8db0991f292231a8f89784ee"
+    },
+    {
+      "frame": 25,
+      "durationMs": 90,
+      "rgbaSha256": "dc24ae7c79f4e0465612dc6d81c578fd475a6203bdadf4a0d4ac61141343d21a"
+    },
+    {
+      "frame": 26,
+      "durationMs": 90,
+      "rgbaSha256": "f34a55b3deefd7f16d3ca1c61004764c321dd3ec64271bf796c00ab8515132e7"
+    },
+    {
+      "frame": 27,
+      "durationMs": 90,
+      "rgbaSha256": "a8829e47eec5f6a26521d15e569d93ebcf96164dbaf304d0dd94c6462b439975"
+    },
+    {
+      "frame": 28,
+      "durationMs": 90,
+      "rgbaSha256": "6bb9f71764afed1de510fa93fa8df2dc47060ecf900e139bae9935a38b2142c0"
+    },
+    {
+      "frame": 29,
+      "durationMs": 90,
+      "rgbaSha256": "6b4aec34714e0be1307b0b1362f960d8dd3381354ed5ea6cb3ffa71cbcce26ef"
+    },
+    {
+      "frame": 30,
+      "durationMs": 90,
+      "rgbaSha256": "af61983abddcec185f022815be1515a6940609f2154246ce4b6f7089cbf247fd"
+    },
+    {
+      "frame": 31,
+      "durationMs": 90,
+      "rgbaSha256": "cfc3bba7fa5687a91597d9da5a4754158e6643ef8f7014b3eea61e8f758ff4c7"
+    },
+    {
+      "frame": 32,
+      "durationMs": 90,
+      "rgbaSha256": "4650a682137d91ee4f065802912e3c7d55a18297b35d784d8e16d063757a73ad"
+    },
+    {
+      "frame": 33,
+      "durationMs": 90,
+      "rgbaSha256": "dace1d96fc727a03027b930861170cde527795e186e665d50d5fd4c15ee6ac4f"
+    }
+  ]
+}

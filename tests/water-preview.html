@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>喝水动作分帧检查</title>
+<style>
+body { margin:20px; background:#f4efe9; color:#583a2e; font:16px system-ui; }
+h1 { font-size:20px; } main { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+figure { margin:0; background:white; border-radius:12px; } canvas { width:100%; display:block; } figcaption { text-align:center; padding:8px; }
+</style>
+<h1>喝水动作：手臂在头后，握杯手掌在头前</h1>
+<main id="frames"></main>
+<script type="module">
+import {drawBearScene} from '/src/bearScene.ts';
+import {gesturePoseAt} from '/src/gestureMotion.ts';
+import {mouseHomeFor} from '/src/mouse.ts';
+for (const character of ['一二','布布']) {
+  for (const [time, label] of [[700,'拿起'],[1800,'喝水'],[2800,'喝水后半段'],[4700,'放下']]) {
+    const figure=document.createElement('figure');
+    const canvas=document.createElement('canvas'); canvas.width=600; canvas.height=500;
+    const caption=document.createElement('figcaption'); caption.textContent=`${character} · ${label}`;
+    figure.append(canvas,caption); document.querySelector('#frames').append(figure);
+    drawBearScene(canvas.getContext('2d'),null,null,{
+      pressDepths:new Map(), mouse:mouseHomeFor('87'), devicesFacePet:false, keyboardLayout:'87',
+    }, character,'left',{x:0,y:0,amount:0},null,undefined,1,{kind:'water',pose:gesturePoseAt('water',time)});
+  }
+}
+</script>
+</html>

@@ -192,6 +192,33 @@ h1 {
   cursor: grab;
 }
 
+.animation-controls {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  border: 0;
+  margin: 12px 0;
+  padding: 0;
+}
+.animation-controls legend {
+  margin: 0 auto 8px;
+  color: #795c54;
+  font-size: 13px;
+}
+.animation-controls button {
+  padding: 8px 14px;
+  border: 1px solid #e7c9bc;
+  border-radius: 18px;
+  background: #fff8f2;
+  color: #583a2e;
+  font: inherit;
+  cursor: pointer;
+}
+.animation-controls button:hover { background: #ffe7e9; }
+.animation-controls button:focus-visible { outline: 2px solid #a54c66; outline-offset: 3px; }
+.desktop-pet .animation-controls { display: none; }
+
 #bear-scene.head-rubbing {
   cursor: grabbing;
 }

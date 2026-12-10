@@ -1,9 +1,20 @@
 {
   "name": "yierbubu",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
+    "pair:server": "node server/pair-server.mjs",
+    "test:pair": "node --test tests/pair-server.test.mjs",
+    "test:animations": "node --test tests/gesture-motion.test.mjs tests/water-layer.test.mjs",
+    "test:stickers": "node --test tests/sticker-motion.test.mjs",
+    "test:idle": "node --test tests/idle-schedule.test.mjs",
+    "test:life": "node --test tests/life-motion.test.mjs",
+    "test:attention": "node --test tests/attention-motion.test.mjs",
+    "test:chatter": "node --test tests/chatter.test.mjs",
+    "test:companion": "node --test tests/companion.test.mjs",
+    "test:preview": "node --test tests/preview-playback.test.mjs",
+    "test": "npm run test:animations && npm run test:stickers && npm run test:idle && npm run test:life && npm run test:attention && npm run test:chatter && npm run test:companion && npm run test:preview && npm run test:pair",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "tauri:dev": "tauri dev",
@@ -11,7 +22,11 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.6",
+    "esbuild": "0.25.12",
     "typescript": "5.9.3",
     "vite": "6.4.6"
+  },
+  "dependencies": {
+    "ws": "^8.23.2"
   }
 }

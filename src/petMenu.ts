@@ -9,7 +9,7 @@ interface PetMenuState {
 }
 
 type MenuActionPayload = string | { interact: string };
-type CategoryId = 'eat' | 'drink' | 'do';
+type CategoryId = 'eat' | 'drink' | 'do' | 'sticker' | 'rest';
 
 const stage = document.querySelector<HTMLDivElement>('#menu-stage')!;
 const rootMenu = document.querySelector<HTMLDivElement>('#menu-root')!;
@@ -134,6 +134,11 @@ function applyCharacter(character: Character) {
   } else {
     exclusiveInteract.textContent = '补妆';
     exclusiveInteract.dataset.interact = 'makeup';
+  }
+  // 单角色贴纸只在对应角色在岗时列出；双人贴纸始终可用。
+  for (const item of document.querySelectorAll<HTMLButtonElement>('[data-owner]')) {
+    const owner = item.dataset.owner;
+    item.hidden = owner !== 'duo' && owner !== character;
   }
 }
 

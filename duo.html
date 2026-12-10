@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一二与布布 · 双人陪伴</title></head>
+<body><main>
+  <header><div><small>YIERBUBU · 双人测试版</small><h1>一起待一会儿</h1></div><a href="/">返回桌宠预览</a></header>
+  <section class="connection" aria-label="配对设置">
+    <form id="connect-form"><label>服务地址<input id="endpoint" value="ws://127.0.0.1:1431/pair" required></label><label>你的昵称<input id="nickname" maxlength="20" value="小伙伴" required></label><label>你的人物<select id="character"><option>一二</option><option>布布</option></select></label><button id="connect">连接服务</button><button type="button" id="disconnect" disabled>断开</button></form>
+    <p id="connection-status" role="status">尚未连接，点击连接服务开始配对。</p>
+    <div class="pair-controls"><button id="create" disabled>生成邀请码</button><label>对方的邀请码<input id="invite" inputmode="numeric" maxlength="9" placeholder="9 位邀请码"></label><button id="join" disabled>申请配对</button><button id="leave" disabled>退出／解除配对</button></div>
+    <p id="pair-status" role="status">未配对</p>
+    <div id="request" hidden><span id="request-name"></span><button id="accept">同意配对</button><button id="reject">拒绝</button></div>
+    <div class="preferences"><label><input type="checkbox" id="share" checked> 同步打字和鼠标活跃状态</label><label><input type="checkbox" id="receive" checked> 接收对方互动</label><label><input type="checkbox" id="desktop"> 同步本机桌宠主窗口</label></div>
+    <p class="hint">自动同步仅包含活跃状态和动作；主动发送的聊天会展示给配对伙伴，不采集其他输入或鼠标坐标。邀请码十分钟有效。</p>
+  </section>
+  <section class="stages" aria-label="双人画面">
+    <figure><figcaption><strong id="self-name">你</strong><span id="self-state">空闲</span></figcaption><div class="speech-slot"><div id="self-bubble" class="speech-bubble" role="status" hidden><span></span></div></div><canvas id="self-canvas" width="1200" height="1000" tabindex="0" aria-label="你的人物，点击或按键测试活跃状态"></canvas></figure>
+    <figure><figcaption><strong id="peer-name">等待小伙伴</strong><span id="peer-state">未配对</span></figcaption><div class="speech-slot"><div id="peer-bubble" class="speech-bubble peer-bubble" role="status" hidden><span></span></div></div><canvas id="peer-canvas" width="1200" height="1000" tabindex="0" role="button" aria-label="对方的人物，点击发起互动"></canvas></figure>
+  </section>
+  <section class="chat-panel" aria-label="双人聊天">
+    <form id="chat-form"><label for="chat-text">对小伙伴说句话</label><textarea id="chat-text" rows="2" maxlength="240" placeholder="输入聊天内容，显示在你的人物气泡上…" aria-describedby="chat-hint chat-count"></textarea><div class="chat-footer"><span id="chat-hint" class="hint">Enter 发送 · Shift + Enter 换行 · 气泡显示 12 秒</span><span id="chat-count">0 / 120</span><button id="chat-send" disabled>发送聊天</button></div></form>
+  </section>
+  <section class="controls" aria-label="互动控制">
+    <label>点击对方时<select id="interaction"><option value="pet">摸摸头</option><option value="poke">戳戳脸</option><option value="heart">送个比心</option></select></label><button id="send" disabled>和对方互动</button>
+    <label>我的测试动作<select id="action"><option value="">默认待机</option><option value="water">喝水</option><option value="yawn">打哈欠</option><option value="wave">挥手</option><option value="heart">比心</option><option value="dance">摇摆</option></select></label><button id="play">播放动作</button>
+    <p id="event-status" role="status">打开两个测试窗口，使用不同昵称进行配对。选中自己的人物后打字，可测试状态同步。</p>
+  </section>
+</main><script type="module" src="/src/duo.ts"></script></body>
+</html>

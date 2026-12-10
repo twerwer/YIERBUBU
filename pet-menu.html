@@ -24,6 +24,9 @@
     </div>
 
     <div role="menu" aria-label="互动分类" class="menu-panel menu-level-2" id="submenu-interact" hidden>
+      <button role="menuitem" type="button" class="has-submenu" data-category="rest" aria-haspopup="menu" aria-expanded="false">
+        <span>休息一下</span><span class="submenu-arrow" aria-hidden="true">▸</span>
+      </button>
       <button role="menuitem" type="button" class="has-submenu" data-category="eat" aria-haspopup="menu" aria-expanded="false">
         <span>吃点啥</span>
         <span class="submenu-arrow" aria-hidden="true">▸</span>
@@ -36,6 +39,10 @@
         <span>做点啥</span>
         <span class="submenu-arrow" aria-hidden="true">▸</span>
       </button>
+      <button role="menuitem" type="button" class="has-submenu" data-category="sticker" aria-haspopup="menu" aria-expanded="false">
+        <span>贴纸</span>
+        <span class="submenu-arrow" aria-hidden="true">▸</span>
+      </button>
     </div>
 
     <div role="menu" aria-label="吃点啥" class="menu-panel menu-level-3" id="submenu-eat" data-category-panel="eat" hidden>
@@ -44,14 +51,45 @@
     </div>
 
     <div role="menu" aria-label="喝点啥" class="menu-panel menu-level-3" id="submenu-drink" data-category-panel="drink" hidden>
+      <button role="menuitem" type="button" data-interact="water">喝水</button>
       <button role="menuitem" type="button" data-interact="tea">喝热茶</button>
       <button role="menuitem" type="button" data-interact="boba">喝珍珠奶茶</button>
     </div>
 
     <div role="menu" aria-label="做点啥" class="menu-panel menu-level-3" id="submenu-do" data-category-panel="do" hidden>
+      <button role="menuitem" type="button" data-interact="wave">挥手打招呼</button>
+      <button role="menuitem" type="button" data-interact="heart">双手比心</button>
+      <button role="menuitem" type="button" data-interact="dance">开心摇摆</button>
+      <button role="menuitem" type="button" data-interact="toggleChatter">开启／关闭碎碎念</button>
       <button role="menuitem" type="button" data-interact="stretch">伸懒腰</button>
       <button role="menuitem" type="button" data-interact="whistle">吹口哨</button>
       <button role="menuitem" type="button" data-interact="makeup" id="exclusive-interact">补妆</button>
+    </div>
+    <div role="menu" aria-label="休息一下" class="menu-panel menu-level-3" data-category-panel="rest" hidden>
+      <button role="menuitem" type="button" data-interact="fishing">摸鱼</button>
+      <button role="menuitem" type="button" data-interact="yawn">打哈欠</button>
+    </div>
+
+    <div role="menu" aria-label="贴纸" class="menu-panel menu-level-3" id="submenu-sticker" data-category-panel="sticker" hidden>
+      <button role="menuitem" type="button" data-interact="stickerYierZuozhe" data-owner="一二">一二 · 坐着</button>
+      <button role="menuitem" type="button" data-interact="stickerYierFadai" data-owner="一二">一二 · 发呆</button>
+      <button role="menuitem" type="button" data-interact="stickerYierKaodian" data-owner="一二">一二 · 坐坐垫</button>
+      <button role="menuitem" type="button" data-interact="stickerYierXingli" data-owner="一二">一二 · 行礼</button>
+      <button role="menuitem" type="button" data-interact="stickerYierBixin" data-owner="一二">一二 · 比心</button>
+      <button role="menuitem" type="button" data-interact="stickerYierDadianna" data-owner="一二">一二 · 打电脑</button>
+      <button role="menuitem" type="button" data-interact="stickerBubuZuozhe" data-owner="布布">布布 · 坐着</button>
+      <button role="menuitem" type="button" data-interact="stickerBubuXingli" data-owner="布布">布布 · 行礼</button>
+      <button role="menuitem" type="button" data-interact="stickerBubuHekafei" data-owner="布布">布布 · 喝咖啡</button>
+      <button role="menuitem" type="button" data-interact="stickerBubuZhanli" data-owner="布布">布布 · 站立</button>
+      <button role="menuitem" type="button" data-interact="stickerHouseEat" data-owner="布布">布布 · 吃饭</button>
+      <button role="menuitem" type="button" data-interact="stickerDuoBaobao" data-owner="duo">双人 · 抱抱</button>
+      <button role="menuitem" type="button" data-interact="stickerDuoQitouBixin" data-owner="duo">双人 · 骑头比心</button>
+      <button role="menuitem" type="button" data-interact="stickerDuoQinqin" data-owner="duo">双人 · 亲亲</button>
+      <button role="menuitem" type="button" data-interact="stickerDuoZipai" data-owner="duo">双人 · 自拍</button>
+      <button role="menuitem" type="button" data-interact="stickerDuoDieluohan" data-owner="duo">双人 · 叠罗汉</button>
+      <button role="menuitem" type="button" data-interact="stickerDuoMianduimian" data-owner="duo">双人 · 面对面</button>
+      <button role="menuitem" type="button" data-interact="stickerDuoBeihoubao" data-owner="duo">双人 · 背后抱</button>
+      <button role="menuitem" type="button" data-interact="stickerDuoLinlanzi" data-owner="duo">双人 · 拎篮子</button>
     </div>
   </div>
 </body>

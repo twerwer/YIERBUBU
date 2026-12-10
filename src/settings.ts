@@ -1,4 +1,5 @@
 import './settings.css';
+import './companionPanel';
 import {
   formatVersion,
   tauri,
@@ -309,3 +310,10 @@ void tauri?.window.getCurrentWindow().listen<PetPreferences>('pet-preferences', 
 }).catch(console.error);
 
 void loadSettings();
+document.querySelector('#open-duo')?.addEventListener('click', () => {
+  if (window.__TAURI__) void window.__TAURI__.core.invoke('open_duo_window').catch(() => {
+    const message = document.querySelector('#open-duo');
+    if (message) message.textContent = '需要重启更新后的开发程序';
+  });
+  else window.open('/duo.html', '_blank', 'noopener');
+});

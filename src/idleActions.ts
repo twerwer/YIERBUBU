@@ -1,4 +1,5 @@
 import type { Character } from './bearScene';
+import { gestureEnterMs, gestureExitPoseAt, gesturePoseAt, isGestureKind, type GestureKind, type GesturePose } from './gestureMotion';
 import {
   bell, clamp, clipAboveKeyboard, drawChubbyBearArm, easeInCubic, easeInOutCubic, easeOutBack, easeOutCubic, mix, oval, plateau, smoothStep,
 } from './drawUtils';
@@ -15,10 +16,7 @@ export type IdleKind = 'fishing' | DeskIdleKind;
 export const idleDelayMs = 2 * 60_000;
 export const deepSleepIdleMs = 8 * 60_000;
 export const deskIdleFrameMs = 33;
-export const shortIdleMinMs = 25_000;
-export const shortIdleMaxMs = 45_000;
-export const shortIdleTriggerChance = 0.35;
-export const shortIdleCooldownMs = 3 * 60_000;
+export { ambientMinMs as shortIdleMinMs, ambientMaxMs as shortIdleMaxMs } from './idleSchedule';
 
 const phoneEnterMs = 1_650;
 const phoneExitMs = 650;
@@ -36,6 +34,11 @@ export const teaDurationMs = teaEnterMs + teaCycleMs;
 export const bobaDurationMs = bobaEnterMs + bobaCycleMs * bobaCycles;
 
 export const deskIdleEnterMs: Record<DeskIdleKind, number> = {
+  wave: gestureEnterMs,
+  heart: gestureEnterMs,
+  dance: gestureEnterMs,
+  yawn: gestureEnterMs,
+  water: gestureEnterMs,
   phone: phoneEnterMs,
   tea: teaEnterMs,
   boba: bobaEnterMs,
@@ -122,6 +125,7 @@ interface BobaPose {
 }
 
 export type BearIdlePose =
+  | { [Kind in GestureKind]: { kind: Kind; pose: GesturePose } }[GestureKind]
   | { kind: 'phone'; pose: PhonePose }
   | { kind: 'tea'; pose: TeaPose }
   | { kind: 'boba'; pose: BobaPose }
@@ -632,6 +636,7 @@ function bobaExitPoseAt(exitElapsedMs: number, from: BobaPose): BobaPose | null 
 }
 
 export function deskIdlePoseAt(kind: DeskIdleKind, elapsedMs: number, character: Character): DeskIdlePose | null {
+  if (isGestureKind(kind)) return { kind, pose: gesturePoseAt(kind, elapsedMs) };
   if (kind === 'phone') return { kind: 'phone', pose: phonePoseAt(elapsedMs) };
   if (kind === 'tea') return { kind: 'tea', pose: teaPoseAt(elapsedMs) };
   if (kind === 'boba') return { kind: 'boba', pose: bobaPoseAt(elapsedMs) };
@@ -654,6 +659,10 @@ export function deskIdlePoseAt(kind: DeskIdleKind, elapsedMs: number, character:
 }
 
 export function deskIdleExitPoseAt(from: DeskIdlePose, exitElapsedMs: number): DeskIdlePose | null {
+  if (from.kind === 'wave' || from.kind === 'heart' || from.kind === 'dance' || from.kind === 'yawn' || from.kind === 'water') {
+    const pose = gestureExitPoseAt(from.pose, exitElapsedMs);
+    return pose ? { kind: from.kind, pose } : null;
+  }
   if (from.kind === 'phone') {
     const pose = phoneExitPoseAt(exitElapsedMs, from.pose);
     return pose ? { kind: 'phone', pose } : null;

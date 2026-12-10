@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>一二与布布 · 动作预览工具</title>
+</head>
+<body>
+<main>
+  <header><div><p class="eyebrow">YIERBUBU · 动作检查</p><h1>动作预览工具</h1></div><a href="/">返回桌宠预览</a></header>
+  <section class="controls" aria-label="动作设置">
+    <label>动作<select id="action"></select></label>
+    <label>人物<select id="character"><option>一二</option><option>布布</option></select></label>
+    <label>速度<select id="speed"><option value="0.25">0.25× 慢放</option><option value="0.5">0.5× 慢放</option><option value="1" selected>1× 正常</option><option value="2">2×</option></select></label>
+    <label class="check"><input type="checkbox" id="compare" checked>双人并排对比</label>
+    <label class="check"><input type="checkbox" id="loop" checked>循环播放</label>
+    <label class="check"><input type="checkbox" id="grid">参考网格</label>
+  </section>
+  <section class="stages" aria-label="动作画面">
+    <figure id="figure-yier"><figcaption>一二 <span id="message-yier"></span></figcaption><canvas id="canvas-yier" width="1200" height="1000" aria-label="一二动作画面"></canvas></figure>
+    <figure id="figure-bubu"><figcaption>布布 <span id="message-bubu"></span></figcaption><canvas id="canvas-bubu" width="1200" height="1000" aria-label="布布动作画面"></canvas></figure>
+  </section>
+  <section class="transport" aria-label="播放控制">
+    <div class="buttons"><button id="play" type="button">播放</button><button id="restart" type="button">从头播放</button><button id="previous" type="button">上一帧</button><button id="next" type="button">下一帧</button><button id="recover" type="button">从当前帧收回</button><button id="normal" type="button" hidden>返回完整动作</button><button id="export" type="button">保存当前画面 PNG</button></div>
+    <label class="timeline-label" for="timeline">动作时间轴 <output id="time-label"></output></label>
+    <input id="timeline" type="range" min="0" max="6000" step="1" value="1800">
+    <div class="time-entry"><label>定位到 <input id="time-input" type="number" min="0" step="1" value="1800"> 毫秒</label><button id="seek" type="button">定位并暂停</button><span id="phase"></span></div>
+    <p class="hint">拖动时间轴会暂停。空格播放／暂停，方向键逐帧移动。「帧」按该动作的采样间隔计算，矢量动画默认 30 帧／秒。</p>
+    <p id="preview-status" role="status"></p>
+  </section>
+</main>
+<script type="module" src="/src/preview.ts"></script>
+</body>
+</html>

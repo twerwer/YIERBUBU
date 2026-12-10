@@ -530,6 +530,26 @@ pub fn start_pet_dragging(window: WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn open_duo_window(app: AppHandle) -> Result<(), String> {
+    async_runtime::spawn_blocking(move || -> tauri::Result<()> {
+        if let Some(window) = app.get_webview_window("duo") {
+            window.unminimize()?;
+            window.show()?;
+            return window.set_focus();
+        }
+        WebviewWindowBuilder::new(&app, "duo", tauri::WebviewUrl::App("duo.html".into()))
+            .title("一二与布布 · 双人陪伴")
+            .inner_size(1100.0, 850.0)
+            .min_inner_size(640.0, 500.0)
+            .build()?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn open_pet_settings(app: AppHandle) -> Result<(), String> {
     async_runtime::spawn_blocking(move || show_settings(&app))
         .await
@@ -999,6 +1019,13 @@ fn setup_context_menu(app: &App) -> tauri::Result<()> {
         .build()?;
     let do_menu = SubmenuBuilder::new(app, "做点啥")
         .text("interact-stretch", "伸懒腰")
+        .text("interact-wave", "挥手打招呼")
+        .text("interact-heart", "双手比心")
+        .text("interact-dance", "开心摇摆")
+        .text("interact-chatter", "开启／关闭碎碎念")
+        .text("interact-fishing", "摸鱼")
+        .text("interact-yawn", "打哈欠")
+        .text("interact-water", "喝水")
         .text("interact-whistle", "吹口哨")
         .items(&[&exclusive_interact])
         .build()?;
@@ -1041,6 +1068,13 @@ fn menu_action_for_id(
         "interact-tea" => MenuAction::Interact(PetInteraction::Tea),
         "interact-boba" => MenuAction::Interact(PetInteraction::Boba),
         "interact-stretch" => MenuAction::Interact(PetInteraction::Stretch),
+        "interact-wave" => MenuAction::Interact(PetInteraction::Wave),
+        "interact-heart" => MenuAction::Interact(PetInteraction::Heart),
+        "interact-dance" => MenuAction::Interact(PetInteraction::Dance),
+        "interact-chatter" => MenuAction::Interact(PetInteraction::ToggleChatter),
+        "interact-fishing" => MenuAction::Interact(PetInteraction::Fishing),
+        "interact-yawn" => MenuAction::Interact(PetInteraction::Yawn),
+        "interact-water" => MenuAction::Interact(PetInteraction::Water),
         "interact-whistle" => MenuAction::Interact(PetInteraction::Whistle),
         "interact-exclusive" => match character {
             Character::一二 => MenuAction::Interact(PetInteraction::Makeup),
@@ -1194,9 +1228,36 @@ pub enum PetInteraction {
     Tea,
     Boba,
     Stretch,
+    Wave,
+    Heart,
+    Dance,
+    ToggleChatter,
+    Fishing,
+    Yawn,
+    Water,
     Whistle,
     Makeup,
     NosePick,
+    // 贴纸动作：id 与前端 src/stickerMotion.ts 的 stickerSpecs 保持一致（camelCase）。
+    StickerYierZuozhe,
+    StickerYierFadai,
+    StickerYierKaodian,
+    StickerYierXingli,
+    StickerYierBixin,
+    StickerYierDadianna,
+    StickerBubuZuozhe,
+    StickerBubuXingli,
+    StickerBubuHekafei,
+    StickerBubuZhanli,
+    StickerHouseEat,
+    StickerDuoBaobao,
+    StickerDuoQitouBixin,
+    StickerDuoQinqin,
+    StickerDuoZipai,
+    StickerDuoDieluohan,
+    StickerDuoMianduimian,
+    StickerDuoBeihoubao,
+    StickerDuoLinlanzi,
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -1711,6 +1772,29 @@ mod tests {
             serde_json::to_string(&PetInteraction::Makeup).unwrap(),
             "\"makeup\""
         );
+    }
+
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn gesture_actions_round_trip_and_route_for_both_characters() {
+        for (name, interaction) in [
+            ("wave", PetInteraction::Wave),
+            ("heart", PetInteraction::Heart),
+            ("dance", PetInteraction::Dance),
+            ("fishing", PetInteraction::Fishing),
+            ("yawn", PetInteraction::Yawn),
+            ("water", PetInteraction::Water),
+        ] {
+            let json = format!(r#"{{"interact":"{name}"}}"#);
+            assert_eq!(serde_json::from_str::<MenuAction>(&json).unwrap(), MenuAction::Interact(interaction));
+            assert_eq!(serde_json::to_string(&interaction).unwrap(), format!("\"{name}\""));
+            for character in [Character::一二, Character::布布] {
+                assert_eq!(
+                    menu_action_for_id(&format!("interact-{name}"), true, false, false, character),
+                    Some(MenuAction::Interact(interaction))
+                );
+            }
+        }
     }
 
     #[cfg(any(windows, target_os = "macos"))]

@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {once} from 'node:events';
+import {WebSocket} from 'ws';
+import {createPairServer} from '../server/pair-server.mjs';
+import {mkdtemp,mkdir,writeFile,unlink,rmdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+async function client(url,options={}){
+  const ws=new WebSocket(url),messages=[],waiters=[];
+  ws.on('message',raw=>{
+    const m=JSON.parse(raw);messages.push(m);
+    for(const w of [...waiters])if(w.match(m)){waiters.splice(waiters.indexOf(w),1);clearTimeout(w.timer);w.resolve(m);}
+  });
+  const wait=match=>{
+    const found=messages.find(match);if(found)return Promise.resolve(found);
+    return new Promise((resolve,reject)=>{
+      const w={match,resolve,timer:setTimeout(()=>{waiters.splice(waiters.indexOf(w),1);reject(new Error('message timeout'));},2500)};waiters.push(w);
+    });
+  };
+  await once(ws,'open');ws.send(JSON.stringify({type:'hello',name:'测试',...options}));
+  const welcome=await wait(m=>m.type==='welcome');
+  return {ws,wait,messages,welcome,send:m=>ws.send(JSON.stringify(m)),clear:()=>{messages.length=0;}};
+}
+async function fixture(t){
+  const server=createPairServer({port:0}),address=await server.listen(),url=`ws://127.0.0.1:${address.port}/pair`;
+  t.after(()=>server.close());return {url,a:await client(url,{name:'一二同学',character:'一二'}),b:await client(url,{name:'布布同学',character:'布布'})};
+}
+async function pair(a,b){
+  a.send({type:'create'});const room=await a.wait(m=>m.type==='room');
+  b.send({type:'join',code:room.code});await b.wait(m=>m.type==='waiting');
+  await a.wait(m=>m.type==='room' && m.pending);
+  assert.equal(b.messages.some(m=>m.type==='room'),false,'no partner state before approval');
+  a.send({type:'accept'});
+  await Promise.all([a.wait(m=>m.type==='room'&&m.members.length===2),b.wait(m=>m.type==='room'&&m.members.length===2)]);
+}
+test('pairing requires host approval and rejects a third participant',async t=>{
+  const {a,b,url}=await fixture(t);await pair(a,b);
+  const c=await client(url);c.send({type:'join',code:a.messages.find(m=>m.type==='room').code});
+  assert.match((await c.wait(m=>m.type==='error')).message,/邀请码/);
+});
+test('coarse state is sanitized and private key data never reaches partner',async t=>{
+  const {a,b}=await fixture(t);await pair(a,b);b.clear();
+  a.send({type:'state',activity:'typing',action:'water',elapsed:1800,busyFor:4000,key:'SecretPassword',text:'private',x:123});
+  const snapshot=await b.wait(m=>m.type==='room');const state=snapshot.members.find(x=>x.id===a.welcome.me.id).state;
+  assert.equal(state.activity,'typing');assert.equal(state.action,'water');assert.ok(Math.abs(snapshot.serverTime-state.startedAt-1800)<100);
+  assert.deepEqual(Object.keys(state).sort(),['action','activity','busyUntil','startedAt']);assert.equal(JSON.stringify(snapshot).includes('SecretPassword'),false);
+  b.clear();a.send({type:'state',activity:'invalid',action:'execute-code',elapsed:-1,busyFor:1e9});
+  const clean=(await b.wait(m=>m.type==='room')).members.find(x=>x.id===a.welcome.me.id).state;
+  assert.equal(clean.activity,'idle');assert.equal(clean.action,null);assert.ok(clean.busyUntil-clean.startedAt<=15000);
+});
+test('chat is echoed to both partners with authoritative sender and expires after 12 seconds',async t=>{
+  const {a,b,url}=await fixture(t);await pair(a,b);const outsider=await client(url);
+  a.send({type:'chat',from:b.welcome.me.id,text:'  你好呀\n<script>alert(1)</script>\u0000  '});
+  const [one,two]=await Promise.all([a.wait(m=>m.type==='chat'),b.wait(m=>m.type==='chat')]);
+  assert.equal(one.id,two.id);assert.equal(one.from,a.welcome.me.id);assert.equal(one.text,'你好呀\n<script>alert(1)</script>');
+  assert.ok(Math.abs(one.expiresAt-one.serverTime-12000)<100);
+  outsider.send({type:'ping',sentAt:1});await outsider.wait(m=>m.type==='pong');assert.equal(outsider.messages.some(m=>m.type==='chat'),false);
+  a.send({type:'chat',text:'too fast'});assert.match((await a.wait(m=>m.type==='error')).message,/发送太快/);
+});
+test('chat rejects unpaired, empty and overlong messages; emoji count as one character',async t=>{
+  const {a,b}=await fixture(t);a.send({type:'chat',text:'未配对'});assert.match((await a.wait(m=>m.type==='error')).message,/配对/);a.clear();
+  await pair(a,b);
+  for(const text of ['  \n  ','你'.repeat(121),null]){
+    a.clear();a.send({type:'chat',text});assert.match((await a.wait(m=>m.type==='error')).message,/1–120/);
+  }
+  a.send({type:'chat',text:'🐻'.repeat(120)});assert.equal([...(await b.wait(m=>m.type==='chat')).text].length,120);
+});
+test('interactions reach both clients, wait for current action, and enforce cooldown',async t=>{
+  const {a,b}=await fixture(t);await pair(a,b);
+  b.send({type:'state',activity:'idle',action:'water',elapsed:1000,busyFor:4000});
+  await a.wait(m=>m.type==='room' && m.members.some(x=>x.state.action==='water'));
+  a.send({type:'interact',kind:'pet'});
+  const [one,two]=await Promise.all([a.wait(m=>m.type==='interaction'),b.wait(m=>m.type==='interaction')]);
+  assert.equal(one.target,b.welcome.me.id);assert.equal(one.playAt,two.playAt);assert.ok(one.playAt-one.serverTime>3500);
+  a.send({type:'interact',kind:'poke'});assert.match((await a.wait(m=>m.type==='error')).message,/稍后/);
+});
+test('do-not-disturb prevents incoming interactions',async t=>{
+  const {a,b}=await fixture(t);await pair(a,b);
+  b.send({type:'profile',name:'布布',character:'布布',acceptInteractions:false});
+  await a.wait(m=>m.type==='room'&&m.members.some(x=>!x.acceptInteractions));
+  a.send({type:'interact',kind:'heart'});assert.match((await a.wait(m=>m.type==='error')).message,/免打扰/);
+  assert.equal(b.messages.some(m=>m.type==='interaction'),false);
+});
+test('disconnect marks partner offline; secret token restores the same pairing',async t=>{
+  const {a,b,url}=await fixture(t);await pair(a,b);a.clear();
+  b.ws.close();await once(b.ws,'close');
+  await a.wait(m=>m.type==='room'&&m.members.some(x=>x.id===b.welcome.me.id&&!x.online));
+  const resumed=await client(url,{token:b.welcome.token});
+  assert.equal(resumed.welcome.me.id,b.welcome.me.id);
+  assert.equal((await resumed.wait(m=>m.type==='room')).members.length,2);
+  resumed.send({type:'leave'});assert.match((await a.wait(m=>m.type==='unpaired')).reason,/解除/);
+});
+test('host rejection releases applicant to create another room',async t=>{
+  const {a,b}=await fixture(t);a.send({type:'create'});const room=await a.wait(m=>m.type==='room');
+  b.send({type:'join',code:room.code});await a.wait(m=>m.type==='room'&&m.pending);
+  a.send({type:'reject'});await b.wait(m=>m.type==='unpaired');b.send({type:'create'});
+  assert.equal((await b.wait(m=>m.type==='room')).members.length,1);
+});
+test('upgrade origin allowlist is enforced',async t=>{
+  const server=createPairServer({port:0,origins:['http://127.0.0.1:1420']});const address=await server.listen();t.after(()=>server.close());
+  const ws=new WebSocket(`ws://127.0.0.1:${address.port}/pair`,{origin:'https://other.example'});
+  const [error]=await once(ws,'error');assert.match(error.message,/403/);
+});
+test('oversized messages are rejected before reaching a partner',async t=>{
+  const {a,b}=await fixture(t);await pair(a,b);b.clear();
+  a.send({type:'state',text:'x'.repeat(5000)});
+  const [code]=await once(a.ws,'close');assert.equal(code,1009);
+  assert.equal(b.messages.some(m=>JSON.stringify(m).includes('xxxxx')),false);
+});
+test('production HTTP and WebSocket share one port without exposing server files',async t=>{
+  const folder=await mkdtemp(join(tmpdir(),'yierbubu-static-')),publicRoot=join(folder,'dist');
+  await mkdir(publicRoot);await writeFile(join(publicRoot,'duo.html'),'<h1>双人陪伴</h1>');
+  await writeFile(join(publicRoot,'app.js'),'console.log("ready")');await writeFile(join(folder,'private.json'),'private-marker');
+  const server=createPairServer({port:0,staticRoot:publicRoot});const address=await server.listen();
+  t.after(async()=>{await server.close();await unlink(join(publicRoot,'duo.html'));await unlink(join(publicRoot,'app.js'));await unlink(join(folder,'private.json'));await rmdir(publicRoot);await rmdir(folder);});
+  const base=`http://127.0.0.1:${address.port}`;
+  const page=await fetch(base+'/');assert.equal(page.status,200);assert.match(await page.text(),/双人陪伴/);
+  const js=await fetch(base+'/app.js');assert.match(js.headers.get('Content-Type'),/javascript/);
+  const head=await fetch(base+'/duo.html',{method:'HEAD'});assert.equal(head.status,200);assert.equal(await head.text(),'');
+  for(const path of ['/server/pair-server.mjs','/%2e%2e%2fprivate.json','/missing.html'])assert.equal((await fetch(base+path)).status,404);
+  assert.equal((await fetch(base+'/',{method:'POST'})).status,405);
+  assert.deepEqual(await (await fetch(base+'/health')).json(),{ok:true});
+  const a=await client(base.replace('http:','ws:')+'/pair');assert.ok(a.welcome.token);
+});

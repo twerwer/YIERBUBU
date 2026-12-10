@@ -3,6 +3,17 @@
 <plist version="1.0">
 <dict>
   <key>NSInputMonitoringUsageDescription</key>
-  <string>一二和布布需要「输入监控」权限，以便在后台实时同步你的敲键盘与移动鼠标动画。所有输入仅在本机内存用于驱动画面，不会记录或上传。</string>
+  <string>一二和布布需要「输入监控」权限，以便驱动本机敲键盘与鼠标动画。双人模式可选同步活跃状态，不上传具体按键、输入内容或坐标；聊天仅转发你主动发送的内容。</string>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSExceptionDomains</key>
+    <dict>
+      <key>101.201.237.12</key>
+      <dict>
+        <key>NSExceptionAllowsInsecureHTTPLoads</key>
+        <true/>
+      </dict>
+    </dict>
+  </dict>
 </dict>
 </plist>

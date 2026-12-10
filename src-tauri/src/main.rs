@@ -39,6 +39,7 @@ fn main() {
             desktop::get_pet_settings,
             desktop::set_pet_preference,
             desktop::open_pet_settings,
+            desktop::open_duo_window,
             desktop::open_pet_menu,
             desktop::start_pet_dragging,
             updater::check_for_updates,
