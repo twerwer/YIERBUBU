@@ -67,9 +67,14 @@ bool set_pet_overlay(NSWindow *window, bool enabled) {
                       NSWindowCollectionBehaviorMoveToActiveSpace);
         behavior |= NSWindowCollectionBehaviorFullScreenAuxiliary |
                     NSWindowCollectionBehaviorCanJoinAllSpaces;
-        if (@available(macOS 13.0, *)) {
+        // Use Foundation's runtime check rather than Clang's availability helper:
+        // Rust's cross-architecture linker does not automatically link that helper.
+        if ([NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){13, 0, 0}]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
             behavior &= ~(NSWindowCollectionBehaviorPrimary | NSWindowCollectionBehaviorAuxiliary);
             behavior |= NSWindowCollectionBehaviorCanJoinAllApplications;
+#pragma clang diagnostic pop
         }
         @try {
             window.collectionBehavior = behavior;
