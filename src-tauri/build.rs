@@ -8,6 +8,7 @@ fn main() {
         cc::Build::new()
             .file("src/dock_menu.m")
             .flag("-fobjc-arc")
+            .flag("-fobjc-exceptions")
             .compile("pet_dock_menu");
         println!("cargo:rustc-link-lib=framework=AppKit");
     }
