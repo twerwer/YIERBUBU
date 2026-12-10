@@ -4,11 +4,11 @@
 import { clamp, smoothStep } from './drawUtils';
 
 export type StickerPack = 'yier' | 'bubu' | 'duo' | 'house';
-/** 贴纸里出现的角色。duo 表示一二和布布同时出现，不受当前桌宠角色限制。 */
+/** 贴纸画面中出现的角色，仅作素材描述；所有桌宠共享回忆素材池。 */
 export type StickerOwner = '一二' | '布布' | 'duo';
 
 export interface StickerSpec {
-  /** 动作 id：同时是 shortIdleActions 的键、菜单 data-interact 值和 Rust 侧 PetInteraction 的 camelCase 名。 */
+  /** 回忆 id：用于闲时调度、动画预览及双人状态同步，不用于互动菜单。 */
   id: string;
   pack: StickerPack;
   /** 资产目录名，对应 src/assets/stickers/<pack>/<dir>/frame_NNN.png */

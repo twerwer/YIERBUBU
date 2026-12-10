@@ -59,6 +59,15 @@ test('heart keeps the paws together below the chin', () => {
   }
 });
 
+test('thinking rests a paw against the cheek and suppresses decorative gesture effects',()=>{
+  const pose=gesturePoseAt('think',1800);
+  assert.ok(pose.rightY<150 && pose.rightY>135);
+  assert.ok(pose.rightX>145 && pose.rightX<165);
+  assert.ok(pose.leftY>165);
+  assert.equal(pose.effect,0);
+  assert.equal(pose.eyeSmile,0);
+});
+
 test('dance keeps wrist motion small relative to the shared body sway', () => {
   for (let time = 500; time < 4200; time += 16) {
     const pose = gesturePoseAt('dance', time);

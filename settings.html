@@ -8,11 +8,19 @@
   <body>
     <main>
       <h1>桌宠设置</h1>
-      <p><button type="button" id="open-duo">打开双人陪伴测试</button></p>
-      <section id="companion-panel" aria-label="喝水与下班提醒"></section>
+      <nav class="settings-tabs" aria-label="设置分类"><button type="button" data-settings-tab="appearance">外观</button><button type="button" data-settings-tab="companion">提醒</button><button type="button" data-settings-tab="duo">双人陪伴</button><button type="button" data-settings-tab="advanced">更多</button></nav>
+      <section id="duo-settings" data-settings-panel="duo" hidden>
+        <h2>双人陪伴</h2><p>配对后，小伙伴会显示在你的桌面上。</p>
+        <div class="duo-settings-actions">
+          <button type="button" id="open-duo" class="duo-action duo-action-primary"><span class="duo-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/></svg></span><span class="duo-action-copy"><strong>创建／加入房间</strong><small>用邀请码，和小伙伴配对</small></span><span class="duo-action-arrow" aria-hidden="true">↗</span></button>
+          <button type="button" id="open-duo-chat" class="duo-action"><span class="duo-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a8 8 0 0 1-8 8 9 9 0 0 1-3-.5L4 21l1.4-4.5A8 8 0 1 1 20 11.5Z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/></svg></span><span class="duo-action-copy"><strong>说句话</strong><small>把心情放进人物气泡里</small></span><span class="duo-action-arrow" aria-hidden="true">↗</span></button>
+        </div>
+        <p class="settings-hint">也可以右键伙伴或点击它的“聊天”按钮，打开小聊天面板。</p>
+      </section>
+      <section id="companion-panel" data-settings-panel="companion" hidden aria-label="喝水与下班提醒"></section>
       <form id="settings">
         <fieldset id="settings-fields" disabled>
-          <section id="update-section" aria-labelledby="update-title">
+          <section id="update-section" data-settings-panel="advanced" hidden aria-labelledby="update-title">
             <h2 id="update-title">版本与更新</h2>
             <div class="switch-row">
               <span id="app-version">当前版本</span>
@@ -28,7 +36,7 @@
               </select>
             </label>
           </section>
-          <section aria-labelledby="appearance-title">
+          <section data-settings-panel="appearance" aria-labelledby="appearance-title">
             <h2 id="appearance-title">外观</h2>
             <fieldset class="choice-row">
               <legend>角色</legend>
@@ -39,7 +47,7 @@
             </fieldset>
             <div class="range-row">
               <div class="range-heading">
-                <label for="pet-scale">尺寸</label>
+                <label for="pet-scale">桌宠尺寸（自己和伙伴）</label>
                 <output id="scale-value" for="pet-scale" aria-live="off">100%</output>
               </div>
               <input type="range" id="pet-scale" name="scale" min="25" max="150" step="1" value="100" aria-valuetext="100%">
@@ -54,7 +62,7 @@
               <div class="range-limits" aria-hidden="true"><span>10%</span><span>100%</span></div>
             </div>
           </section>
-          <section aria-labelledby="window-title">
+          <section data-settings-panel="appearance" aria-labelledby="window-title">
             <h2 id="window-title">窗口</h2>
             <label class="switch-row">始终置顶<input type="checkbox" name="alwaysOnTop"></label>
             <div id="macos-over-fullscreen" hidden>
@@ -62,7 +70,7 @@
             </div>
             <label class="switch-row">开机自启动<input type="checkbox" name="autostart"></label>
           </section>
-          <section id="game-mode" aria-labelledby="game-mode-label" hidden>
+          <section id="game-mode" data-settings-panel="advanced" aria-labelledby="game-mode-label" hidden>
             <div class="switch-row">
               <h2 id="game-mode-label">游戏模式</h2>
               <button type="button" id="game-mode-action" aria-labelledby="game-mode-label game-mode-action">开启</button>
@@ -70,7 +78,7 @@
             </div>
             <p id="game-mode-status" role="status"></p>
           </section>
-          <section aria-labelledby="interaction-title">
+          <section data-settings-panel="advanced" hidden aria-labelledby="interaction-title">
             <h2 id="interaction-title">交互</h2>
             <label class="switch-row">按键投影<input type="checkbox" name="keyProjection"></label>
             <label class="switch-row">

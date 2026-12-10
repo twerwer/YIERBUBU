@@ -6,13 +6,13 @@ import {lifePoseAt} from './lifeMotion';
 import {previewActions,renderPreview} from './previewRenderer';
 import {type DuoMember,type DuoInteraction,interactionDurations} from './duoTypes';
 
-export function drawDuoMember(ctx:CanvasRenderingContext2D,member:DuoMember,now:number,reaction?:DuoInteraction):void {
+export function drawDuoMember(ctx:CanvasRenderingContext2D,member:DuoMember,now:number,reaction?:DuoInteraction,showThought=true):void {
   const elapsed=reaction?now-reaction.playAt:-1;
   const reacting=elapsed>=0 && elapsed<interactionDurations[reaction!.kind];
   const action=previewActions.find(x=>x.id===(reacting && reaction?.kind==='heart'?'heart':member.state.action));
   if(action && member.online && (!reacting || reaction?.kind==='heart')) {
     const t=reacting?elapsed:now-member.state.startedAt;
-    if(t>=0 && t<action.coreMs+500){renderPreview(ctx,action,member.character,t,null,false);return;}
+    if(t>=0 && t<action.coreMs+500){renderPreview(ctx,action,member.character,t,null,false,showThought);return;}
   }
   ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,600,500);
   const depths=new Map();

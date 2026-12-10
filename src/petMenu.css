@@ -39,8 +39,8 @@ html, body {
 }
 .menu-stage {
   position: relative;
-  width: 426px;
-  height: 234px;
+  width: 100%;
+  height: 100%;
 }
 .menu-panel {
   position: absolute;

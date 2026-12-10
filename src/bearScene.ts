@@ -329,7 +329,7 @@ function drawHead(
   const eatPose = noodle ?? drumstick;
   const sleep = deskIdle?.kind === 'sleep' ? deskIdle.pose : null;
   const whistle = deskIdle?.kind === 'whistle' ? deskIdle.pose : null;
-  const gesture = deskIdle && (deskIdle.kind === 'wave' || deskIdle.kind === 'heart' || deskIdle.kind === 'dance' || deskIdle.kind === 'yawn' || deskIdle.kind === 'water') ? deskIdle.pose : null;
+  const gesture = deskIdle && (deskIdle.kind === 'wave' || deskIdle.kind === 'heart' || deskIdle.kind === 'dance' || deskIdle.kind === 'yawn' || deskIdle.kind === 'water' || deskIdle.kind === 'think') ? deskIdle.pose : null;
   const nosePick = deskIdle?.kind === 'nosePick' && deskIdle.pose.expression > 0.003 ? deskIdle.pose : null;
   const idleDx = phone ? phone.hunch * 1.4 + phone.headExtraX : tea ? tea.headDx : boba ? boba.headDx : sleep ? sleep.headDx : gesture?.headDx ?? 0;
   const idleDy = phone ? phone.hunch * 10.2 + phone.headExtraY : tea ? tea.headDy : boba ? boba.headDy

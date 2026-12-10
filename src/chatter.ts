@@ -36,27 +36,39 @@ export function sayChatter(state: ChatterState, character: Character, context: C
   return true;
 }
 
+export function speechRows(text:string,measure:(text:string)=>number,maxWidth:number):string[]{
+  const rows=[''];
+  for(const char of text){
+    if(char==='\n'){rows.push('');continue;}
+    if(rows.at(-1) && measure(rows.at(-1)!+char)>maxWidth)rows.push('');
+    rows[rows.length-1]+=char;
+  }
+  return rows;
+}
+
 export function drawChatter(ctx: CanvasRenderingContext2D, state: ChatterState, character: Character, now: number): void {
   if (now >= state.until || !state.text) return;
   ctx.save();
-  ctx.globalAlpha = Math.min(1, (now - state.startedAt) / 180, (state.until - now) / 350);
+  ctx.globalAlpha *= Math.max(0,Math.min(1, (now - state.startedAt) / 180, (state.until - now) / 350));
   ctx.font = '500 20px "Microsoft YaHei", system-ui, sans-serif';
-  const text = `${character}：${state.text}`;
-  const rows: string[] = [''];
-  for (const char of text) {
-    if (ctx.measureText(rows.at(-1)! + char).width > 366) rows.push('');
-    rows[rows.length - 1] += char;
-  }
-  const width = Math.max(...rows.map(row => ctx.measureText(row).width)) + 30;
-  const height = rows.length * 25 + 18;
+  const rows = speechRows(state.text,text=>ctx.measureText(text).width,430);
+  const width = Math.max(112,Math.max(...rows.map(row => ctx.measureText(row).width)) + 34);
+  const height = rows.length * 25 + 36;
   const x = (600 - width) / 2, y = 8;
-  ctx.fillStyle = character === '一二' ? '#fff4f3' : '#fff6e9';
-  ctx.strokeStyle = '#b58b7d';
+  const fill=ctx.createLinearGradient(x,y,x+width,y+height);
+  fill.addColorStop(0,'#fffefa');fill.addColorStop(1,character==='一二'?'#fff0f5':'#fff0df');
+  ctx.fillStyle = fill;
+  ctx.strokeStyle = character==='一二'?'#dbb9c4':'#d4b69b';
   ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.roundRect(x, y, width, height, 14); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(301, y + height - 1); ctx.lineTo(309, y + height + 9); ctx.lineTo(316, y + height - 1); ctx.fill(); ctx.stroke();
+  ctx.shadowColor='#91687922';ctx.shadowBlur=10;ctx.shadowOffsetY=3;
+  ctx.beginPath(); ctx.roundRect(x, y, width, height, 19); ctx.fill(); ctx.stroke();
+  ctx.shadowColor='transparent';
+  ctx.beginPath();ctx.moveTo(296,y+height-1);ctx.quadraticCurveTo(300,y+height+12,307,y+height+9);ctx.lineTo(317,y+height-1);ctx.fill();ctx.stroke();
+  ctx.fillStyle=character==='一二'?'#a9798d':'#9b7754';ctx.font='600 12px system-ui,sans-serif';ctx.textBaseline='top';ctx.fillText(character,x+17,y+9);
+  ctx.fillStyle=character==='一二'?'#eac1d0':'#e5c9a9';ctx.beginPath();ctx.arc(x+width-18,y+15,2.5,0,Math.PI*2);ctx.fill();
   ctx.fillStyle = '#583a2e';
+  ctx.font = '500 20px "Microsoft YaHei", system-ui, sans-serif';
   ctx.textBaseline = 'top';
-  rows.forEach((row, i) => ctx.fillText(row, x + 15, y + 10 + i * 25));
+  rows.forEach((row, i) => ctx.fillText(row, x + 17, y + 27 + i * 25));
   ctx.restore();
 }

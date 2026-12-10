@@ -19,7 +19,7 @@ import { smoothStep } from './drawUtils';
 import { mouseHomeFor } from './mouse';
 import { keyboardCenterX } from './keyboard';
 import { stickerSpecs, stickerDurationMs, stickerPoseAt, stickerExitPoseAt, type StickerSpec } from './stickerMotion';
-import { drawStickerFrame } from './stickerPlayer';
+import { drawThoughtScene } from './thought';
 
 export interface PreviewAction {
   id: string; label: string; group: string; coreMs: number; frameMs: number;
@@ -31,14 +31,14 @@ export const previewActions: PreviewAction[] = [
   {id:'entrance',label:'出场',group:'默认与出入场',coreMs:entranceMs,frameMs:1000/30},
   {id:'exit',label:'蹬桌下班',group:'默认与出入场',coreMs:exitMs,frameMs:1000/30},
   {id:'switch',label:'角色交班',group:'默认与出入场',coreMs:characterSwitchMs,frameMs:1000/30},
-  ...Object.entries(gestureDurations).map(([id,duration]) => desk(id as DeskIdlePose['kind'], ({wave:'挥手',heart:'双手比心',dance:'开心摇摆',yawn:'打哈欠',water:'喝水'} as Record<string,string>)[id],duration)),
+  ...Object.entries(gestureDurations).map(([id,duration]) => desk(id as DeskIdlePose['kind'], ({wave:'挥手',heart:'双手比心',dance:'开心摇摆',yawn:'打哈欠',water:'喝水',think:'托腮'} as Record<string,string>)[id],duration)),
   desk('tea','喝热茶',teaDurationMs), desk('boba','喝奶茶',bobaDurationMs),
   desk('noodle','吃泡面',noodleDurationMs), desk('drumstick','吃鸡腿',drumstickDurationMs),
   desk('stretch','伸懒腰',stretchDurationMs), desk('whistle','吹口哨',whistleDurationMs),
   desk('makeup','补妆',makeupDurationMs,'一二'), desk('nosePick','抠鼻屎',nosePickDurationMs,'布布'),
   desk('phone','偷偷玩手机',7000), desk('sleep','打瞌睡',7000),
   {id:'fishing',label:'摸鱼',group:'工位动作',coreMs:fishingEnterMs+7500,frameMs:fishingFrameMs},
-  ...stickerSpecs.map(spec => ({id:spec.id,label:spec.label,group:`贴纸 · ${spec.owner}`,coreMs:stickerDurationMs(spec),frameMs:spec.frameMs,sticker:spec,owner:spec.owner === 'duo' ? undefined : spec.owner})),
+  ...stickerSpecs.map(spec => ({id:spec.id,label:`回忆 · ${spec.label}`,group:'闲时想象',coreMs:stickerDurationMs(spec),frameMs:spec.frameMs,sticker:spec})),
 ];
 
 export function recoveryMs(action: PreviewAction, character: Character, fromTime = action.coreMs): number {
@@ -52,7 +52,7 @@ export function recoveryMs(action: PreviewAction, character: Character, fromTime
   return 5000;
 }
 
-export function renderPreview(ctx: CanvasRenderingContext2D, action: PreviewAction, character: Character, time: number, interruptedAt: number | null, grid: boolean): string {
+export function renderPreview(ctx: CanvasRenderingContext2D, action: PreviewAction, character: Character, time: number, interruptedAt: number | null, grid: boolean, showThought=true): string {
   ctx.setTransform(2,0,0,2,0,0); ctx.clearRect(0,0,600,500);
   const workstation: Workstation = {pressDepths:new Map(),mouse:mouseHomeFor('87'),devicesFacePet:false,keyboardLayout:'87'};
   const rest = (pose: DeskIdlePose | null = null) => {
@@ -74,7 +74,7 @@ export function renderPreview(ctx: CanvasRenderingContext2D, action: PreviewActi
     const from=stickerPoseAt(spec, Math.min(sourceTime,action.coreMs-1));
     const pose=exiting ? (from && stickerExitPoseAt(from,exitTime)) : stickerPoseAt(spec,time);
     if (!pose) rest();
-    else if (!drawStickerFrame(ctx,spec,pose,{centerX:keyboardCenterX,baselineY:452,maxWidth:380,maxHeight:340})) message='贴纸资源加载中…';
+    else drawThoughtScene(ctx,workstation,character,spec,pose,showThought);
   } else if (action.desk) {
     const from=deskIdlePoseAt(action.desk,sourceTime,character);
     rest(exiting ? (from && deskIdleExitPoseAt(from,exitTime)) : deskIdlePoseAt(action.desk,time,character));

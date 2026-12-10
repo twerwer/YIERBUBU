@@ -11,6 +11,7 @@ export function drawGestureTorso(ctx: CanvasRenderingContext2D): Path2D {
 }
 
 export function drawGestureEye(ctx: CanvasRenderingContext2D, x: number, y: number, pose: GesturePose): void {
+  if (pose.kind === 'think') { oval(ctx,x,y,7,mix(7.2,3.6,pose.amount)); return; }
   if (pose.kind === 'yawn') {
     oval(ctx, x, y, 7, mix(7.2, 0.9, pose.beat));
     return;
@@ -45,7 +46,7 @@ function drawHeart(ctx: CanvasRenderingContext2D, x: number, y: number, size: nu
 
 // All positions are in the same bear-local coordinates as the head and torso.
 export function drawGestureArms(ctx: CanvasRenderingContext2D, fur: string, pose: GesturePose, front = false): void {
-  if (front && pose.kind !== 'water' && pose.kind !== 'yawn') return;
+  if (front && pose.kind !== 'water' && pose.kind !== 'yawn' && pose.kind !== 'think') return;
   ctx.save();
   // Position interpolation handles entry/exit. Fading these arms against resting
   // arms produced a second pair of translucent limbs during every transition.
@@ -53,9 +54,14 @@ export function drawGestureArms(ctx: CanvasRenderingContext2D, fur: string, pose
   // overlap the face, otherwise the shoulder edges draw across both cheeks.
   if (!front) {
     drawChubbyBearArm(ctx, fur, 79, 149, pose.leftX, pose.leftY, 11, -5, 6);
-    if (pose.kind !== 'yawn') drawChubbyBearArm(ctx, fur, 157, 149, pose.rightX, pose.rightY, 11, 5, 6);
+    if (pose.kind !== 'yawn') drawChubbyBearArm(ctx, fur, mix(157,163,pose.kind==='think'?pose.amount:0), mix(149,173,pose.kind==='think'?pose.amount:0), pose.rightX, pose.rightY, 11, 5, 6);
   } else if (pose.kind === 'yawn') {
     drawChubbyBearArm(ctx, fur, 157, 149, pose.rightX, pose.rightY, 11, 5, 6);
+  }
+  if (pose.kind === 'think' && front) {
+    ctx.globalAlpha *= pose.amount;
+    ctx.fillStyle=fur;ctx.strokeStyle='#48241c';ctx.lineWidth=3.5;
+    oval(ctx,pose.rightX,pose.rightY,9,7);ctx.stroke();
   }
   if (pose.kind === 'water' && front) {
     ctx.fillStyle = fur; ctx.strokeStyle = '#48241c'; ctx.lineWidth = 3.5;
@@ -88,7 +94,7 @@ export function drawGestureArms(ctx: CanvasRenderingContext2D, fur: string, pose
 }
 
 export function drawGestureEffects(ctx: CanvasRenderingContext2D, pose: GesturePose): void {
-  if (pose.kind === 'water' || pose.kind === 'yawn') return;
+  if (pose.kind === 'water' || pose.kind === 'yawn' || pose.kind === 'think') return;
   ctx.save();
   ctx.globalAlpha *= pose.effect;
   if (pose.kind === 'heart') {

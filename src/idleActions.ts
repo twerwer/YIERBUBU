@@ -39,6 +39,7 @@ export const deskIdleEnterMs: Record<DeskIdleKind, number> = {
   dance: gestureEnterMs,
   yawn: gestureEnterMs,
   water: gestureEnterMs,
+  think: gestureEnterMs,
   phone: phoneEnterMs,
   tea: teaEnterMs,
   boba: bobaEnterMs,
@@ -659,7 +660,7 @@ export function deskIdlePoseAt(kind: DeskIdleKind, elapsedMs: number, character:
 }
 
 export function deskIdleExitPoseAt(from: DeskIdlePose, exitElapsedMs: number): DeskIdlePose | null {
-  if (from.kind === 'wave' || from.kind === 'heart' || from.kind === 'dance' || from.kind === 'yawn' || from.kind === 'water') {
+  if (from.kind === 'wave' || from.kind === 'heart' || from.kind === 'dance' || from.kind === 'yawn' || from.kind === 'water' || from.kind === 'think') {
     const pose = gestureExitPoseAt(from.pose, exitElapsedMs);
     return pose ? { kind: from.kind, pose } : null;
   }

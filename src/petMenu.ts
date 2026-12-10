@@ -9,7 +9,7 @@ interface PetMenuState {
 }
 
 type MenuActionPayload = string | { interact: string };
-type CategoryId = 'eat' | 'drink' | 'do' | 'sticker' | 'rest';
+type CategoryId = 'eat' | 'drink' | 'do' | 'rest';
 
 const stage = document.querySelector<HTMLDivElement>('#menu-stage')!;
 const rootMenu = document.querySelector<HTMLDivElement>('#menu-root')!;
@@ -35,6 +35,15 @@ let expandLeft = false;
 let activeCategory: CategoryId | null = null;
 let closeTimer: number | undefined;
 let switchTimer: number | undefined;
+let measuredHeight=0;
+async function syncMenuSize(){
+  if(!tauri)return;
+  const height=Math.ceil(rootMenu.scrollHeight+2+stageMargin*2);
+  if(height===measuredHeight)return;
+  measuredHeight=height;
+  try{await tauri.core.invoke('resize_pet_menu',{height});}
+  catch(error){measuredHeight=0;console.error('调整菜单尺寸失败',error);}
+}
 
 function clearTimers() {
   window.clearTimeout(closeTimer);
@@ -135,11 +144,6 @@ function applyCharacter(character: Character) {
     exclusiveInteract.textContent = '补妆';
     exclusiveInteract.dataset.interact = 'makeup';
   }
-  // 单角色贴纸只在对应角色在岗时列出；双人贴纸始终可用。
-  for (const item of document.querySelectorAll<HTMLButtonElement>('[data-owner]')) {
-    const owner = item.dataset.owner;
-    item.hidden = owner !== 'duo' && owner !== character;
-  }
 }
 
 function applyExpand(left: boolean) {
@@ -159,6 +163,7 @@ async function refresh() {
     pause.textContent = paused ? '恢复键鼠响应' : '暂停键鼠响应';
     pause.dataset.action = paused ? 'resume' : 'pause';
   } finally {
+    await syncMenuSize();
     stage.style.visibility = '';
   }
 }
@@ -326,3 +331,4 @@ window.addEventListener('focus', opened);
 window.addEventListener('blur', closeSubmenus);
 if (document.hasFocus()) opened();
 else void refresh().catch(console.error);
+new ResizeObserver(()=>{void syncMenuSize();}).observe(rootMenu);

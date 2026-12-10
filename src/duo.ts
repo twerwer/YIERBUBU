@@ -2,9 +2,9 @@ import './duo.css';
 import {drawDuoMember} from './duoRenderer';
 import {previewActions,recoveryMs} from './previewRenderer';
 import {preloadStickers} from './stickerPlayer';
-import {tauri} from './desktopApi';
+import {tauri,type PetPreferences,type PetSettings} from './desktopApi';
 import {readLocal,writeLocal} from './companion';
-import {duoKeys,interactionDurations,type Activity,type DuoMember,type DuoInteraction,type InteractionKind,type DesktopDuoState} from './duoTypes';
+import {duoKeys,interactionDurations,type Activity,type DuoMember,type DuoInteraction,type InteractionKind,type DesktopDuoState,type DesktopPairView} from './duoTypes';
 
 const el=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const button=(id:string)=>el<HTMLButtonElement>(id);
@@ -21,6 +21,34 @@ let socket:WebSocket|null=null, stopped=true, retry:number|undefined, room=false
 let serverOffset=0, profileReady=false, localActivity:Activity='idle', activityUntil=0;
 let localAction:{id:string;startedAt:number}|null=null, desktopSource:DesktopDuoState|null=null;
 let lastState='',lastPublish=0,lastFrame=0,lastInteractionAt=0;
+let pendingRoomAction:Record<string,unknown>|null=null;
+const compactPanel=!!tauri || new URLSearchParams(location.search).has('panel');
+function showPanel(mode:'room'|'chat',resize=false){
+  document.body.dataset.panel=mode;
+  for(const tab of document.querySelectorAll<HTMLButtonElement>('[data-panel-tab]'))tab.setAttribute('aria-pressed',String(tab.dataset.panelTab===mode));
+  if(mode==='chat')chatText.focus();
+  if(resize && tauri)void tauri.core.invoke('open_duo_window',{mode});
+}
+let partnerVisible=false,partnerWindowPending=false,lastDesktopRequest='',partnerRetryAt=0;
+function syncDesktopPair(){
+  if(!tauri)return;
+  const visible=room && !!peer;
+  writeLocal(duoKeys.view,{at:Date.now(),me,peer:visible?peer:null,serverOffset,reactions:[...reactions.values()],bubbles:[...chatBubbles].map(([from,message])=>({from,...message}))} satisfies DesktopPairView);
+  if(visible!==partnerVisible && !partnerWindowPending && Date.now()>=partnerRetryAt){
+    partnerWindowPending=true;
+    void tauri.core.invoke('set_partner_visible',{visible}).then(()=>{partnerVisible=visible;}).catch(()=>{
+      partnerRetryAt=Date.now()+5000;
+      status('请重启更新后的开发程序，以显示桌面伙伴');
+    }).finally(()=>{partnerWindowPending=false;});
+  }
+  const request=readLocal<{id:string;kind:InteractionKind;at:number}|null>(duoKeys.request,null);
+  if(request && request.id!==lastDesktopRequest){
+    lastDesktopRequest=request.id;
+    if(Date.now()-request.at>=0 && Date.now()-request.at<2000 && Object.hasOwn(interactionDurations,request.kind)){
+      select('interaction').value=request.kind;interact();
+    }
+  }
+}
 const chatText=el<HTMLTextAreaElement>('chat-text');
 let chatAfter=0, pendingChat:{text:string;draft:string}|null=null;
 const chatBubbles=new Map<string,{text:string;expiresAt:number}>();
@@ -48,14 +76,19 @@ function profile(){send({type:'profile',name:nickname.value,character:character.
 function refreshControls(){
   const connected=socket?.readyState===WebSocket.OPEN && profileReady;
   button('connect').disabled=!stopped;button('disconnect').disabled=stopped;endpoint.disabled=!stopped;
-  button('create').disabled=!connected || room || waiting;button('join').disabled=!connected || room || waiting;
+  const busy=!connected && !stopped;
+  button('create').disabled=busy || room || waiting;button('join').disabled=busy || room || waiting;
+  button('show-join').disabled=busy || room || waiting;
   button('leave').disabled=!connected || (!room && !waiting);
   button('send').disabled=!connected || !peer?.online || !peer.acceptInteractions || serverNow()<lastInteractionAt;
   button('chat-send').disabled=!connected || !peer?.online || serverNow()<chatAfter || !!pendingChat || !chatText.value.trim() || [...chatText.value.trim()].length>120;
+  const peerStatus=peer?`和 ${peer.name} 说句话${peer.online?'':' · 对方离线'}`:'先在“房间”中配对，再和小伙伴说句话。';
+  if(el('chat-peer-status').textContent!==peerStatus)el('chat-peer-status').textContent=peerStatus;
 }
 function resetRoom(reason='未配对'){
   room=false;waiting=false;peer=null;reactions.clear();lastInteractionAt=0;
   clearChat();
+  el('invitation').hidden=true;input('room-code').value='';
   el('pair-status').textContent=reason;el('request').hidden=true;refreshControls();
 }
 function connect(){
@@ -80,10 +113,13 @@ function connect(){
       // A server restart invalidates the old room and session token.
       resetRoom();me=m.me;profileReady=true;sessionStorage.setItem(sessionKey,JSON.stringify({endpoint:url.href,token:m.token}));
       el('connection-status').textContent='已连接';profile();lastState='';publish(true);
+      if(pendingRoomAction){send(pendingRoomAction);pendingRoomAction=null;}
     } else if(m.type==='room'){
       room=true;waiting=false;const own=m.members.find((x:DuoMember)=>x.id===me.id);if(own)me={...me,...own};
       peer=m.members.find((x:DuoMember)=>x.id!==me.id)??null;
-      el('pair-status').textContent=peer?`已与 ${peer.name} 配对${peer.online?'':' · 对方离线，等待重连'}`:`邀请码：${m.code}（十分钟有效）`;
+      el('pair-status').textContent=peer?`已与 ${peer.name} 配对${peer.online?'':' · 对方离线，等待重连'}`:'等待小伙伴加入…';
+      el('invitation').hidden=!!peer;input('room-code').value=peer?'':m.code;
+      el('join-area').hidden=true;
       el('request').hidden=!m.pending;el('request-name').textContent=m.pending?`${m.pending.name} 申请与你配对`:'';
     } else if(m.type==='waiting'){waiting=true;el('pair-status').textContent='已申请，等待对方确认…';
     } else if(m.type==='unpaired'){resetRoom(m.reason);status(m.reason);
@@ -141,12 +177,28 @@ el<HTMLFormElement>('connect-form').addEventListener('submit',e=>{e.preventDefau
 button('disconnect').addEventListener('click',()=>{
   stopped=true;clearTimeout(retry);send({type:'leave'});socket?.close();resetRoom('已断开并解除配对');refreshControls();
 });
-button('create').addEventListener('click',()=>send({type:'create'}));
+function roomAction(action:Record<string,unknown>){
+  if(profileReady){send(action);return;}
+  pendingRoomAction=action;
+  if(stopped)connect();
+}
+button('create').addEventListener('click',()=>roomAction({type:'create'}));
+button('show-join').addEventListener('click',()=>{el('join-area').hidden=false;input('invite').focus();});
 button('join').addEventListener('click',()=>{
-  const code=input('invite').value.trim();if(!/^\d{9}$/.test(code)){status('请输入 9 位邀请码');return;}send({type:'join',code});
+  const code=input('invite').value.trim();if(!/^\d{9}$/.test(code)){status('请输入 9 位邀请码');return;}roomAction({type:'join',code});
+});
+input('invite').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();button('join').click();}});
+button('copy-code').addEventListener('click',()=>{
+  const code=input('room-code').value;
+  if(navigator.clipboard)void navigator.clipboard.writeText(code).then(()=>status('邀请码已复制')).catch(()=>{input('room-code').select();status('请复制选中的邀请码');});
+  else{input('room-code').select();status('请复制选中的邀请码');}
 });
 for(const type of ['leave','accept','reject'])button(type).addEventListener('click',()=>send({type}));
-for(const field of [nickname,character,receive])field.addEventListener('change',()=>{profile();publish(true);});
+for(const field of [nickname,receive])field.addEventListener('change',()=>{profile();publish(true);});
+character.addEventListener('change',()=>{
+  const save=tauri && desktop.checked?tauri.core.invoke('set_pet_preference',{change:{kind:'character',value:character.value}}):Promise.resolve();
+  void save.then(()=>{profile();publish(true);}).catch(()=>status('角色切换失败，请重试'));
+});
 share.addEventListener('change',()=>publish(true));
 desktop.addEventListener('change',()=>{publish(true);status(desktop.checked?'已请求同步本机桌宠；主窗口须保持运行':'已切换为此窗口独立测试');});
 button('play').addEventListener('click',()=>{
@@ -180,12 +232,12 @@ window.addEventListener('blur',()=>{activityUntil=0;publish(true);});
 window.addEventListener('pagehide',()=>{stopped=true;clearTimeout(retry);socket?.close();});
 window.setInterval(()=>{
   if(desktop.checked)writeLocal(duoKeys.lease,{until:Date.now()+2000});
-  publish();refreshControls();updateBubbles();
+  publish();refreshControls();updateBubbles();syncDesktopPair();
 },250);
 window.setInterval(()=>send({type:'ping',sentAt:Date.now()}),10_000);
 const labels={idle:'空闲',typing:'正在打字',mouse:'正在使用鼠标'};
 function frame(time:number){
-  requestAnimationFrame(frame);if(time-lastFrame<33 || document.hidden)return;lastFrame=time;
+  requestAnimationFrame(frame);if(compactPanel || time-lastFrame<33 || document.hidden)return;lastFrame=time;
   ownState();const now=serverNow();
   for(const [id,reaction] of reactions)if(now>reaction.playAt+interactionDurations[reaction.kind])reactions.delete(id);
   drawDuoMember(selfCtx,{...me,online:true},now,reactions.get(me.id));
@@ -198,3 +250,14 @@ function frame(time:number){
   el('peer-state').textContent=peer?(peer.online?describe(peer):'离线'):'未配对';
 }
 preloadStickers();refreshControls();requestAnimationFrame(frame);
+if(compactPanel){
+  document.body.classList.add('compact-panel');
+  const initialMode=new URLSearchParams(location.search).get('panel')==='chat'?'chat':'room';
+  showPanel(initialMode);
+  if(tauri)void tauri.window.getCurrentWindow().listen<string>('duo-panel-mode',({payload})=>showPanel(payload==='chat'?'chat':'room')).then(()=>tauri?.core.invoke('open_duo_window',{mode:initialMode}));
+  if(tauri){
+    void tauri.core.invoke<PetSettings>('get_pet_settings').then(settings=>{character.value=settings.preferences.character;});
+    void tauri.window.getCurrentWindow().listen<PetPreferences>('pet-preferences',({payload})=>{character.value=payload.character;});
+  }
+}
+for(const tab of document.querySelectorAll<HTMLButtonElement>('[data-panel-tab]'))tab.addEventListener('click',()=>showPanel(tab.dataset.panelTab==='chat'?'chat':'room',true));

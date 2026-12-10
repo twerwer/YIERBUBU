@@ -9,7 +9,7 @@ use std::sync::{
 use serde::{Deserialize, Serialize};
 use tauri::{
     async_runtime::{self, JoinHandle},
-    App, AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, State, WebviewWindow,
+    App, AppHandle, Emitter, LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalSize, State, WebviewWindow,
     WebviewWindowBuilder,
 };
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -390,15 +390,18 @@ pub fn set_pet_preference(
             if !SCALE_RANGE.contains(&scale) {
                 return Err("不支持这个尺寸".into());
             }
-            if scale == desktop.file.lock().unwrap().saved.preferences.scale {
-                return Ok(());
-            }
             resize_window(&window, desktop.size(scale)).map_err(|error| error.to_string())?;
+            if let Some(partner) = app.get_webview_window("partner") {
+                resize_window(&partner, desktop.size(scale)).map_err(|error| error.to_string())?;
+            }
         }
         PreferenceChange::AlwaysOnTop(value) => {
             window
                 .set_always_on_top(value)
                 .map_err(|error| error.to_string())?;
+            if let Some(partner) = app.get_webview_window("partner") {
+                partner.set_always_on_top(value).map_err(|error| error.to_string())?;
+            }
         }
         PreferenceChange::Autostart(enabled) => {
             let manager = app.autolaunch();
@@ -530,17 +533,86 @@ pub fn start_pet_dragging(window: WebviewWindow) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn open_duo_window(app: AppHandle) -> Result<(), String> {
+pub fn resize_pet_menu(window: WebviewWindow, height: f64) -> Result<(), String> {
+    if window.label() != "pet-menu" || !height.is_finite() {
+        return Err("无效的菜单尺寸".into());
+    }
+    let scale = window.scale_factor().map_err(|error| error.to_string())?;
+    let current = window.inner_size().map_err(|error| error.to_string())?.to_logical::<f64>(scale);
+    let limit = window.current_monitor().map_err(|error| error.to_string())?
+        .map(|monitor| monitor.work_area().size.height as f64 / scale)
+        .unwrap_or(1024.0);
+    let height = height.clamp(120.0, 1024.0).min(limit);
+    resize_window(&window, LogicalSize::new(current.width, height)).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn move_partner_window(window: WebviewWindow, dx: f64, dy: f64) -> Result<(), String> {
+    if window.label() != "partner" || !dx.is_finite() || !dy.is_finite() || dx.abs() > 10_000.0 || dy.abs() > 10_000.0 {
+        return Err("无效的伙伴窗口移动".into());
+    }
+    let scale = window.scale_factor().map_err(|error| error.to_string())?;
+    let position = window.outer_position().map_err(|error| error.to_string())?;
+    window.set_position(PhysicalPosition::new(
+        position.x.saturating_add((dx * scale).round() as i32),
+        position.y.saturating_add((dy * scale).round() as i32),
+    )).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn set_partner_visible(app: AppHandle, visible: bool) -> Result<(), String> {
     async_runtime::spawn_blocking(move || -> tauri::Result<()> {
+        if let Some(window) = app.get_webview_window("partner") {
+            return if visible { window.show() } else { window.hide() };
+        }
+        if !visible { return Ok(()); }
+        let main = app.get_webview_window("main").expect("main pet exists");
+        let preferences = app.state::<Desktop>().file.lock().unwrap().saved.preferences;
+        let size = main.inner_size()?;
+        let scale = main.scale_factor()?;
+        let builder = WebviewWindowBuilder::new(&app, "partner", tauri::WebviewUrl::App("partner.html".into()))
+            .title("一二与布布 · 桌面小伙伴")
+            .inner_size(size.width as f64 / scale, size.height as f64 / scale)
+            .transparent(true).decorations(false).shadow(false).resizable(false)
+            .always_on_top(preferences.always_on_top).skip_taskbar(true).focused(false).visible(false);
+        let window = builder.build()?;
+        let pos = main.outer_position()?;
+        let gap = (12.0 * scale) as i32;
+        if let Some(monitor) = main.current_monitor()? {
+            let area = monitor.work_area();
+            window.set_position(partner_position(pos, size, gap, area.position, area.size))?;
+        } else { reset_position(&window, LogicalSize::new(size.width as f64 / scale, size.height as f64 / scale))?; }
+        #[cfg(windows)]
+        clear_window_border(&window);
+        window.show()
+    }).await.map_err(|error| error.to_string())?.map_err(|error| error.to_string())
+}
+
+fn partner_position(main: PhysicalPosition<i32>, size: PhysicalSize<u32>, gap: i32, origin: PhysicalPosition<i32>, screen: PhysicalSize<u32>) -> PhysicalPosition<i32> {
+    let max_x = origin.x + (screen.width as i32 - size.width as i32).max(0);
+    let max_y = origin.y + (screen.height as i32 - size.height as i32).max(0);
+    let left = main.x - size.width as i32 - gap;
+    let x = if left >= origin.x { left } else { main.x + size.width as i32 + gap };
+    PhysicalPosition::new(x.clamp(origin.x, max_x), main.y.clamp(origin.y, max_y))
+}
+
+#[tauri::command]
+pub async fn open_duo_window(app: AppHandle, mode: Option<String>) -> Result<(), String> {
+    async_runtime::spawn_blocking(move || -> tauri::Result<()> {
+        let mode = if mode.as_deref() == Some("chat") { "chat" } else { "room" };
+        let size = LogicalSize::new(414.0, if mode == "chat" { 310.0 } else { 540.0 });
         if let Some(window) = app.get_webview_window("duo") {
+            window.set_size(size)?;
+            window.set_title(if mode == "chat" { "和小伙伴说句话" } else { "双人陪伴 · 房间" })?;
+            window.emit("duo-panel-mode", mode)?;
             window.unminimize()?;
             window.show()?;
             return window.set_focus();
         }
-        WebviewWindowBuilder::new(&app, "duo", tauri::WebviewUrl::App("duo.html".into()))
-            .title("一二与布布 · 双人陪伴")
-            .inner_size(1100.0, 850.0)
-            .min_inner_size(640.0, 500.0)
+        WebviewWindowBuilder::new(&app, "duo", tauri::WebviewUrl::App(format!("duo.html?panel={mode}").into()))
+            .title(if mode == "chat" { "和小伙伴说句话" } else { "双人陪伴 · 房间" })
+            .inner_size(size.width, size.height)
+            .min_inner_size(360.0, 280.0).maximizable(false)
             .build()?;
         Ok(())
     })
@@ -990,6 +1062,8 @@ fn setup_tray(app: &App, tray: &TrayIcon) -> tauri::Result<()> {
         click_through: item("click-through", click_through_label(click_through))?,
     };
     let menu = MenuBuilder::new(app)
+        .text("duo-room", "双人房间…")
+        .text("duo-chat", "说句话…")
         .text("settings", "设置…")
         .separator()
         .items(&[&items.visibility, &items.pause, &items.click_through])
@@ -1034,6 +1108,8 @@ fn setup_context_menu(app: &App) -> tauri::Result<()> {
         .build()?;
     let pause = item("pause-input", "暂停键鼠响应")?;
     let context_menu = MenuBuilder::new(app)
+        .text("duo-room", "双人房间…")
+        .text("duo-chat", "说句话…")
         .text("settings", "设置…")
         .separator()
         .items(&[&switch_character, &interact_menu])
@@ -1062,6 +1138,8 @@ fn menu_action_for_id(
 ) -> Option<MenuAction> {
     Some(match id {
         "settings" => MenuAction::Settings,
+        "duo-room" => MenuAction::Room,
+        "duo-chat" => MenuAction::Chat,
         "switch-character" => MenuAction::SwitchCharacter,
         "interact-noodle" => MenuAction::Interact(PetInteraction::Noodle),
         "interact-drumstick" => MenuAction::Interact(PetInteraction::Drumstick),
@@ -1238,26 +1316,6 @@ pub enum PetInteraction {
     Whistle,
     Makeup,
     NosePick,
-    // 贴纸动作：id 与前端 src/stickerMotion.ts 的 stickerSpecs 保持一致（camelCase）。
-    StickerYierZuozhe,
-    StickerYierFadai,
-    StickerYierKaodian,
-    StickerYierXingli,
-    StickerYierBixin,
-    StickerYierDadianna,
-    StickerBubuZuozhe,
-    StickerBubuXingli,
-    StickerBubuHekafei,
-    StickerBubuZhanli,
-    StickerHouseEat,
-    StickerDuoBaobao,
-    StickerDuoQitouBixin,
-    StickerDuoQinqin,
-    StickerDuoZipai,
-    StickerDuoDieluohan,
-    StickerDuoMianduimian,
-    StickerDuoBeihoubao,
-    StickerDuoLinlanzi,
 }
 
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -1265,6 +1323,8 @@ pub enum PetInteraction {
 #[serde(rename_all = "camelCase")]
 pub enum MenuAction {
     Settings,
+    Room,
+    Chat,
     SwitchCharacter,
     Interact(PetInteraction),
     Hide,
@@ -1318,6 +1378,15 @@ pub fn run_menu_action(app: &AppHandle, action: MenuAction) -> Result<(), String
     let window = app.get_webview_window("main").ok_or("找不到桌宠窗口")?;
     let apply = || -> tauri::Result<()> {
         match action {
+            MenuAction::Room | MenuAction::Chat => {
+                let app = app.clone();
+                let mode = if matches!(action, MenuAction::Chat) { "chat" } else { "room" };
+                async_runtime::spawn(async move {
+                    if let Err(error) = open_duo_window(app, Some(mode.into())).await {
+                        eprintln!("打开双人面板失败: {error}");
+                    }
+                });
+            }
             MenuAction::Settings => {
                 let app = app.clone();
                 async_runtime::spawn(async move {
@@ -1710,6 +1779,16 @@ fn sync_pass_through_hover(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn partner_chooses_free_side_and_stays_in_monitor_work_area() {
+        let size = PhysicalSize::new(336, 280);
+        let origin = PhysicalPosition::new(0, 0);
+        let screen = PhysicalSize::new(1920, 1040);
+        assert_eq!(partner_position(PhysicalPosition::new(1500, 760), size, 12, origin, screen), PhysicalPosition::new(1152, 760));
+        assert_eq!(partner_position(PhysicalPosition::new(10, 30), size, 12, origin, screen), PhysicalPosition::new(358, 30));
+        assert_eq!(partner_position(PhysicalPosition::new(-1800, 900), size, 12, PhysicalPosition::new(-1920, 0), screen), PhysicalPosition::new(-1452, 760));
+    }
 
     #[test]
     fn saved_settings_defaults_and_round_trips_click_through() {

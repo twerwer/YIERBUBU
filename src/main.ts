@@ -40,13 +40,14 @@ import {
   isStickerId, stickerDurationMs, stickerEnterMs, stickerExitPoseAt, stickerNextFrameIn, stickerPoseAt, stickerSpec,
   stickerSpecs, type StickerId, type StickerPose, type StickerSpec,
 } from './stickerMotion';
-import { drawStickerFrame, preloadStickers, stickerReady } from './stickerPlayer';
+import { preloadStickers, stickerReady } from './stickerPlayer';
+import { drawThoughtScene } from './thought';
 import { ambientClipMs, chooseIdle, nextAmbientAt, sleepDue } from './idleSchedule';
 import { lifePoseAt } from './lifeMotion';
 import { newAttention, stepAttention } from './attentionMotion';
 import { drawChatter, newChatter, sayChatter, type ChatterContext } from './chatter';
 import { readLocal, writeLocal } from './companion';
-import { duoKeys, interactionDurations, type DuoInteraction } from './duoTypes';
+import { duoKeys, interactionDurations, type DuoInteraction, type DesktopPairView } from './duoTypes';
 
 const contactProgress = 0.75;
 const minTapProgress = 0.94;
@@ -140,13 +141,12 @@ interface StickerAction {
   ready: (character: Character) => boolean;
 }
 
-// 贴纸动作借用短待机的调度：整段播完后淡出，键鼠输入可打断（手动点播除外）。
-// 单角色贴纸只在对应角色在岗时可触发；duo 双人贴纸不限角色。
+// 贴纸仅作为闲时回忆，所有角色共享同一素材池，输入可打断。
 const stickerActions = Object.fromEntries(stickerSpecs.map(spec => [spec.id, {
   durationMs: stickerDurationMs(spec),
-  weight: 0.1,
+  weight: 0.35,
   nextFrameIn: (elapsedMs: number) => stickerNextFrameIn(spec, elapsedMs),
-  ready: (character: Character) => stickerReady(spec.id) && (spec.owner === 'duo' || spec.owner === character),
+  ready: (_character: Character) => stickerReady(spec.id),
 }])) as { [Spec in typeof stickerSpecs[number] as Spec['id']]: StickerAction };
 
 const shortIdleActions = {
@@ -203,6 +203,7 @@ const idleDescriptions: Record<IdleKind, string> = {
   dance: '正在开心摇摆',
   yawn: '正在打哈欠',
   water: '正在喝水',
+  think: '正在托腮回忆',
   fishing: '正在摸鱼',
   phone: '正在偷偷玩手机',
   tea: '正在喝热茶',
@@ -467,8 +468,6 @@ async function startBearScene(
   let activeIdle: { kind: ActiveIdleKind; startedAt: number; manual?: boolean } | null = null;
   let idleExit: IdleExit | null = null;
   let stickerExit: { spec: StickerSpec; from: StickerPose; at: number; manual: boolean } | null = null;
-  // 贴纸是独立手绘贴纸，没有工位；按包围盒等比缩放后居中落在小熊原本的位置。
-  const stickerPlacement = { centerX: keyboardCenterX, baselineY: 452, maxWidth: 380, maxHeight: 340 };
   let pendingSleep = false;
   let lastShortIdleEndedAt = -Infinity;
   const recentShortIdles: ShortIdleKind[] = [];
@@ -480,6 +479,8 @@ async function startBearScene(
   const attention = newAttention();
   const chatter = newChatter(performance.now());
   const reminderBubble = newChatter(performance.now());
+  const pairedChat = newChatter(performance.now());
+  let pairedChatExpires = 0;
   let chatterEnabled = true;
   try { chatterEnabled = localStorage.getItem('yierbubu.chatter') !== 'off'; } catch { /* Storage can be unavailable. */ }
   const chatterControl = document.querySelector<HTMLInputElement>('#chatter-enabled');
@@ -595,7 +596,7 @@ async function startBearScene(
 
   function currentDeskIdleAt(now: number): DeskIdlePose | null {
     if (activeIdle && activeIdle.kind !== 'fishing') {
-      // 贴纸整帧接管画面，不参与矢量待机姿态。
+      // 回忆气泡与托腮由 drawThoughtScene 一起绘制。
       if (isStickerId(activeIdle.kind)) return null;
       return deskIdlePoseAt(activeIdle.kind, now - activeIdle.startedAt, character);
     }
@@ -636,13 +637,13 @@ async function startBearScene(
   function idleStatusText(kind: ActiveIdleKind): string {
     if (isStickerId(kind)) {
       const spec = stickerSpec(kind);
-      return spec ? `贴纸「${spec.label}」` : '贴纸';
+      return spec ? `${character}托腮想起「${spec.label}」` : `${character}正在回忆`;
     }
     return `${character}${idleDescriptions[kind]}`;
   }
 
   function startIdle(kind: ActiveIdleKind, now: number, manual = false): void {
-    if (kind !== 'sleep') speak('action');
+    if (kind !== 'sleep' && !isStickerId(kind)) speak('action');
     if (isShortIdle(kind)) {
       recentShortIdles.push(kind);
       if (recentShortIdles.length > 2) recentShortIdles.shift();
@@ -750,13 +751,19 @@ async function startBearScene(
       }
       ctx.save();
       ctx.setTransform(canvas.width / scene.width, 0, 0, canvas.height / scene.height, 0, 0);
-      if (now >= reminderBubble.until) drawChatter(ctx, chatter, character, now);
+      if (now >= reminderBubble.until && now >= pairedChat.until) drawChatter(ctx, chatter, character, now);
       ctx.restore();
     }
-    if (!isHidden() && now < reminderBubble.until) {
+    if (!isHidden() && now < reminderBubble.until && now >= pairedChat.until) {
       ctx.save();
       ctx.setTransform(canvas.width / scene.width, 0, 0, canvas.height / scene.height, 0, 0);
       drawChatter(ctx, reminderBubble, character, now);
+      ctx.restore();
+    }
+    if (!isHidden() && now < pairedChat.until) {
+      ctx.save();
+      ctx.setTransform(canvas.width / scene.width, 0, 0, canvas.height / scene.height, 0, 0);
+      drawChatter(ctx, pairedChat, character, now);
       ctx.restore();
     }
     syncPassThroughHover();
@@ -859,8 +866,8 @@ async function startBearScene(
       return;
     }
     const sticker = currentStickerAt(now);
-    if (sticker && drawStickerFrame(ctx, sticker.spec, sticker.pose, stickerPlacement)) {
-      headHitArea = null;
+    if (sticker) {
+      headHitArea = drawThoughtScene(ctx, workstation, character, sticker.spec, sticker.pose, now >= pairedChat.until && now >= reminderBubble.until && (!chatterEnabled || now >= chatter.until), facing);
       fishingFrameVisible = false;
       return;
     }
@@ -1009,6 +1016,7 @@ async function startBearScene(
   }
 
   function triggerInteraction(kind: ShortIdleKind): void {
+    if (isStickerId(kind)) return;
     if (exitStartedAt !== null || isHidden() || characterSwitch) return;
     const action = shortIdleActions[kind];
     if ('ready' in action && !action.ready(character)) return;
@@ -1674,6 +1682,17 @@ async function startBearScene(
   // publishes coarse state while that window explicitly requests it.
   window.setInterval(() => {
     const wall = Date.now(), now = performance.now();
+    const pairView = readLocal<DesktopPairView | null>(duoKeys.view, null);
+    const ownChat = pairView && wall - pairView.at < 8000
+      ? pairView.bubbles.find(message => message.from === pairView.me.id && message.expiresAt > wall + pairView.serverOffset) : undefined;
+    const hadChat = Boolean(pairedChat.text);
+    if (ownChat && ownChat.expiresAt !== pairedChatExpires) {
+      pairedChatExpires = ownChat.expiresAt;
+      pairedChat.text = ownChat.text;
+      pairedChat.startedAt = now;
+      pairedChat.until = now + ownChat.expiresAt - wall - pairView!.serverOffset;
+    } else if (!ownChat) { pairedChat.until = 0; pairedChat.text = ''; }
+    if (!isHidden() && (hadChat || pairedChat.until > now)) render();
     if (pairReaction && now - pairReaction.at >= interactionDurations[pairReaction.kind]) {
       pairReaction = null; lastShortIdleEndedAt = now; scheduleMotion(); updateIdleScene();
     }

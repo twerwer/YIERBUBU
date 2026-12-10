@@ -1,9 +1,9 @@
 import { bell, clamp, mix, smoothStep } from './drawUtils';
 
-export type GestureKind = 'wave' | 'heart' | 'dance' | 'yawn' | 'water';
+export type GestureKind = 'wave' | 'heart' | 'dance' | 'yawn' | 'water' | 'think';
 export const gestureEnterMs = 450;
 export const gestureExitMs = 360;
-export const gestureDurations: Record<GestureKind, number> = { wave: 3400, heart: 4200, dance: 4800, yawn: 4200, water: 5200 };
+export const gestureDurations: Record<GestureKind, number> = { wave: 3400, heart: 4200, dance: 4800, yawn: 4200, water: 5200, think: 6400 };
 
 export interface GesturePose {
   kind: GestureKind;
@@ -23,16 +23,16 @@ export interface GesturePose {
 }
 
 export function isGestureKind(kind: string): kind is GestureKind {
-  return kind === 'wave' || kind === 'heart' || kind === 'dance' || kind === 'yawn' || kind === 'water';
+  return kind === 'wave' || kind === 'heart' || kind === 'dance' || kind === 'yawn' || kind === 'water' || kind === 'think';
 }
 
-export function gesturePoseAt(kind: GestureKind, elapsedMs: number): GesturePose {
-  const time = clamp(elapsedMs, 0, gestureDurations[kind]);
+export function gesturePoseAt(kind: GestureKind, elapsedMs: number, durationMs = gestureDurations[kind]): GesturePose {
+  const time = clamp(elapsedMs, 0, durationMs);
   const amount = smoothStep(time / gestureEnterMs)
-    * (1 - smoothStep((time - gestureDurations[kind] + 500) / 500));
+    * (1 - smoothStep((time - durationMs + 500) / 500));
   const activeTime = Math.max(0, time - gestureEnterMs);
   const beat = Math.sin(activeTime * Math.PI * 2 / (kind === 'dance' ? 1200 : 580));
-  const progress = clamp(activeTime / (gestureDurations[kind] - gestureEnterMs));
+  const progress = clamp(activeTime / (durationMs - gestureEnterMs));
   const pose: GesturePose = {
     kind, amount, beat, progress,
     headDx: 0, headDy: -2 * amount, headRot: 0, bodyRot: 0,
@@ -53,6 +53,16 @@ export function gesturePoseAt(kind: GestureKind, elapsedMs: number): GesturePose
     pose.headRot = -0.018 * amount;
     pose.headDy = (-1 - pulse) * amount;
     pose.beat = pulse;
+  } else if (kind === 'think') {
+    pose.leftX = mix(74, 103, amount);
+    pose.leftY = mix(178, 177, amount);
+    pose.rightX = mix(163, 155, amount);
+    pose.rightY = mix(176, 143, amount);
+    pose.headDx = 3 * amount;
+    pose.headDy = 5 * amount;
+    pose.headRot = 0.035 * amount;
+    pose.eyeSmile = 0;
+    pose.effect = 0;
   } else if (kind === 'yawn') {
     const open = bell(progress, 0.04, 0.38, 0.88) * amount;
     pose.beat = open;

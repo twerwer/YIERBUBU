@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { build } from 'esbuild';
 const compiled = await build({ entryPoints: ['src/chatter.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
-const { newChatter, sayChatter } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
+const { newChatter, sayChatter, speechRows } = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
+
+test('speech wrapping preserves emoji and intentional line breaks',()=>{
+  assert.deepEqual(speechRows('你好🐻\n下班啦',text=>[...text].length,3),['你好🐻','下班啦']);
+  const text='想起一起休息的日子🐻'.repeat(6);
+  const rows=speechRows(text,s=>[...s].length,12);
+  assert.equal(rows.join(''),text);
+  assert.ok(rows.every(row=>[...row].length<=12));
+});
 
 test('automatic speech does not overwrite a bubble or bypass the global cooldown', () => {
   const state = newChatter(0);

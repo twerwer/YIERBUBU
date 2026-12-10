@@ -40,7 +40,10 @@ fn main() {
             desktop::set_pet_preference,
             desktop::open_pet_settings,
             desktop::open_duo_window,
+            desktop::set_partner_visible,
+            desktop::move_partner_window,
             desktop::open_pet_menu,
+            desktop::resize_pet_menu,
             desktop::start_pet_dragging,
             updater::check_for_updates,
             updater::get_update_state,
@@ -59,6 +62,12 @@ fn main() {
             desktop::set_macos_input,
         ])
         .on_window_event(|window, event| {
+            if window.label() == "duo" {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
             #[cfg(any(windows, target_os = "macos"))]
             if window.label() == "pet-menu" {
                 match event {

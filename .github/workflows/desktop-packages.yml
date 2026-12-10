@@ -40,7 +40,7 @@ jobs:
           shasum -a 256 *.dmg > SHA256SUMS-macos.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: YIERBUBU-0.2.0-macOS-universal
+          name: YIERBUBU-macOS-universal
           path: |
             src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
             src-tauri/target/universal-apple-darwin/release/bundle/dmg/SHA256SUMS-macos.txt

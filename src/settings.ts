@@ -58,6 +58,7 @@ let macosInputUpdating = false;
 let macosInputRefreshPending = false;
 let updateChecking = false;
 let saving = Promise.resolve();
+let settingsTab='appearance',gameModeSupported=false;
 
 function isUpdateMode(value: string): value is UpdateMode {
   return value === 'manual' || value === 'auto';
@@ -155,7 +156,8 @@ async function loadSettings(): Promise<void> {
     appVersionLabel.textContent = `当前版本 ${formatVersion(appVersion)}`;
     displayPreferences(preferences, autostart, overFullscreen);
     displayMacosInput(macosInput);
-    gameMode.hidden = gameModeEnabled === undefined;
+    gameModeSupported = gameModeEnabled !== undefined;
+    gameMode.hidden = !gameModeSupported || settingsTab !== 'advanced';
     gameModeAction.hidden = gameModeEnabled === true;
     gameModeActive.hidden = gameModeEnabled !== true;
     linuxInputStatus.hidden = linuxInput === undefined;
@@ -310,10 +312,18 @@ void tauri?.window.getCurrentWindow().listen<PetPreferences>('pet-preferences', 
 }).catch(console.error);
 
 void loadSettings();
-document.querySelector('#open-duo')?.addEventListener('click', () => {
-  if (window.__TAURI__) void window.__TAURI__.core.invoke('open_duo_window').catch(() => {
-    const message = document.querySelector('#open-duo');
-    if (message) message.textContent = '需要重启更新后的开发程序';
-  });
-  else window.open('/duo.html', '_blank', 'noopener');
-});
+function openCompanionPanel(mode:'room'|'chat'){
+  if(tauri)void tauri.core.invoke('open_duo_window',{mode}).catch(()=>{status.hidden=false;status.textContent='需要重启更新后的开发程序';});
+  else window.open(`/duo.html?panel=${mode}`,'_blank','noopener');
+}
+document.querySelector('#open-duo')?.addEventListener('click',()=>openCompanionPanel('room'));
+document.querySelector('#open-duo-chat')?.addEventListener('click',()=>openCompanionPanel('chat'));
+function setSettingsTab(tab:string){
+  settingsTab=tab;
+  for(const panel of document.querySelectorAll<HTMLElement>('[data-settings-panel]')){
+    panel.hidden=panel.dataset.settingsPanel!==tab || (panel.id==='game-mode' && !gameModeSupported);
+  }
+  for(const button of document.querySelectorAll<HTMLButtonElement>('[data-settings-tab]'))button.setAttribute('aria-pressed',String(button.dataset.settingsTab===tab));
+}
+for(const button of document.querySelectorAll<HTMLButtonElement>('[data-settings-tab]'))button.addEventListener('click',()=>setSettingsTab(button.dataset.settingsTab!));
+setSettingsTab('appearance');
