@@ -848,6 +848,11 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         if let Err(error) = set_over_fullscreen(app.handle(), true) {
             // A previously enabled option must not prevent the app from starting.
             eprintln!("failed to restore fullscreen overlay: {error}");
+            for label in ["main", "pet-menu", "partner"] {
+                if let Some(window) = app.get_webview_window(label) {
+                    let _ = crate::dock_menu::set_overlay(&window, false);
+                }
+            }
             let _ = app.handle().set_activation_policy(tauri::ActivationPolicy::Regular);
             let desktop = app.state::<Desktop>();
             let mut file = desktop.file.lock().unwrap();
