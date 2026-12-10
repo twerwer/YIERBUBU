@@ -35,7 +35,7 @@ import {
   addCanvasKeyProjection, clearCanvasKeyProjections, clearDomKeyProjections, drawCanvasKeyProjections,
   showKeyProjection, type CanvasKeyProjection,
 } from './keyProjection';
-import { tauri, type PassThroughCursor, type PetPreferences, type PetSettings } from './desktopApi';
+import { tauri, petDragThreshold, startPetDragging, type PassThroughCursor, type PetPreferences, type PetSettings } from './desktopApi';
 import {
   isStickerId, stickerDurationMs, stickerEnterMs, stickerExitPoseAt, stickerNextFrameIn, stickerPoseAt, stickerSpec,
   stickerSpecs, type StickerId, type StickerPose, type StickerSpec,
@@ -56,7 +56,6 @@ const mouseIdleDelayMs = 350;
 const typingIdleDelayMs = 450;
 const keyReleaseForMouse = 0.38;
 const headRubRadius = 78;
-const windowDragThreshold = 4;
 const rapidKeyGapMs = 300;
 const sweatDelayMs = 3_000;
 const sweatFadeMs = 240;
@@ -156,6 +155,7 @@ const shortIdleActions = {
   wave: { durationMs: gestureDurations.wave, weight: 1 },
   heart: { durationMs: gestureDurations.heart, weight: 1 },
   dance: { durationMs: gestureDurations.dance, weight: 1 },
+  think: { durationMs: gestureDurations.think, weight: 0 },
   tea: { durationMs: teaDurationMs, weight: 2 },
   boba: { durationMs: bobaDurationMs, weight: 2 },
   noodle: { durationMs: noodleDurationMs, weight: 0 },
@@ -344,13 +344,6 @@ async function startBearScene(
   function setBaseOpacity(percentage: number): void {
     baseOpacity = percentage;
     applySceneOpacity();
-  }
-
-  function startPetDragging(): void {
-    if (!tauri) return;
-    void tauri.core.invoke('start_pet_dragging').catch((error: unknown) => {
-      console.error('拖动桌宠窗口失败', error);
-    });
   }
 
   function isCursorOnCharacter(cursor: PassThroughCursor): boolean {
@@ -730,7 +723,8 @@ async function startBearScene(
 
     const elapsed = now - activeIdle.startedAt;
     const enterMs = idleEnterDuration(activeIdle.kind);
-    if (activeIdle.kind !== 'sleep' && elapsed >= ambientClipMs) {
+    const clipMs = activeIdle.manual ? 7000 : activeIdle.kind === 'sleep' ? Infinity : ambientClipMs;
+    if (elapsed >= clipMs) {
       beginIdleExit(now);
       scheduleMotion();
       return;
@@ -739,7 +733,7 @@ async function startBearScene(
     const wait = elapsed < enterMs
       ? enterMs - elapsed
       : deskIdleFrameMs;
-    armIdleTimer(now, Math.min(wait, deepSleepRemaining));
+    armIdleTimer(now, Math.min(wait, deepSleepRemaining, clipMs - elapsed));
   }
 
   function render(): void {
@@ -1015,11 +1009,10 @@ async function startBearScene(
     return Boolean(activeIdle?.manual || idleExit?.manual || stickerExit?.manual);
   }
 
-  function triggerInteraction(kind: ShortIdleKind): void {
-    if (isStickerId(kind)) return;
+  function triggerInteraction(kind: ShortIdleKind | 'phone' | 'sleep'): void {
     if (exitStartedAt !== null || isHidden() || characterSwitch) return;
-    const action = shortIdleActions[kind];
-    if ('ready' in action && !action.ready(character)) return;
+    const action = isShortIdle(kind) ? shortIdleActions[kind] : null;
+    if (action && 'ready' in action && typeof action.ready === 'function' && !action.ready(character)) return;
     const now = performance.now();
     endEntrance(now);
     stopCheekPinch(true);
@@ -1548,7 +1541,7 @@ async function startBearScene(
   }
 
   function movedPastTap(event: MouseEvent, start: MousePosition): boolean {
-    return Math.hypot(event.clientX - start.x, event.clientY - start.y) >= windowDragThreshold;
+    return Math.hypot(event.clientX - start.x, event.clientY - start.y) >= petDragThreshold;
   }
 
   function finishKeyTap(tapped: boolean): void {
@@ -1712,12 +1705,15 @@ async function startBearScene(
       && !headRubGesture && !cheekPinchGesture && !characterSwitch && entranceStartedAt === null && exitStartedAt === null && !isHidden()) {
       const command = pendingPairReaction; pendingPairReaction = null;
       if (wall - command.playAt < 3000) {
-        if (command.kind === 'heart') triggerInteraction('heart');
-        else { resetInput(true, true); pairReaction = { kind: command.kind, at: now }; scheduleMotion(); }
+        if (command.kind === 'pet' || command.kind === 'poke') {
+          resetInput(true, true); pairReaction = { kind: command.kind, at: now }; scheduleMotion();
+        } else if (isShortIdle(command.kind) || command.kind === 'phone' || command.kind === 'sleep') {
+          triggerInteraction(command.kind);
+        }
       }
       updateIdleScene();
     }
-    const duration = activeIdle && isShortIdle(activeIdle.kind) ? shortIdleActions[activeIdle.kind].durationMs : 0;
+    const duration = activeIdle && isShortIdle(activeIdle.kind) ? shortIdleActions[activeIdle.kind].durationMs : activeIdle?.manual ? 7000 : 0;
     writeLocal(duoKeys.state, {
       at: wall, character, activity: inputEnabled && !isHidden() ? (wall < pairTypingUntil ? 'typing' : wall < pairMouseUntil ? 'mouse' : 'idle') : 'idle',
       action: activeIdle?.kind ?? null, elapsed: activeIdle ? now - activeIdle.startedAt : 0,

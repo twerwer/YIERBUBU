@@ -41,16 +41,49 @@ bool install_pet_dock_menu(void) {
     return class_addMethod([delegate class], @selector(applicationDockMenu:), (IMP)petDockMenu, "@@:@");
 }
 
-void set_pet_overlay(NSWindow *window, bool enabled) {
-    NSWindowCollectionBehavior behavior = window.collectionBehavior;
-    behavior &= ~(NSWindowCollectionBehaviorFullScreenPrimary | NSWindowCollectionBehaviorFullScreenNone | NSWindowCollectionBehaviorFullScreenAuxiliary);
-    if (enabled) behavior |= NSWindowCollectionBehaviorFullScreenAuxiliary;
-    if ([NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){13, 0, 0}]) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunguarded-availability-new"
-        behavior &= ~(NSWindowCollectionBehaviorPrimary | NSWindowCollectionBehaviorAuxiliary | NSWindowCollectionBehaviorCanJoinAllApplications);
-        if (enabled) behavior |= NSWindowCollectionBehaviorCanJoinAllApplications;
-#pragma clang diagnostic pop
+bool pet_is_main_thread(void) {
+    return NSThread.isMainThread;
+}
+
+static char overlayOriginalBehaviorKey;
+
+bool set_pet_overlay(NSWindow *window, bool enabled) {
+    // Never let an AppKit exception unwind through Rust's extern "C" boundary.
+    if (!NSThread.isMainThread || !window) return false;
+    @try {
+        NSNumber *original = objc_getAssociatedObject(window, &overlayOriginalBehaviorKey);
+        if (!enabled) {
+            if (original) {
+                window.collectionBehavior = original.unsignedIntegerValue;
+                objc_setAssociatedObject(window, &overlayOriginalBehaviorKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+            return true;
+        }
+        NSWindowCollectionBehavior previous = window.collectionBehavior;
+        NSWindowCollectionBehavior behavior = previous;
+        behavior &= ~(NSWindowCollectionBehaviorFullScreenPrimary |
+                      NSWindowCollectionBehaviorFullScreenNone |
+                      NSWindowCollectionBehaviorFullScreenAllowsTiling |
+                      NSWindowCollectionBehaviorMoveToActiveSpace);
+        behavior |= NSWindowCollectionBehaviorFullScreenAuxiliary |
+                    NSWindowCollectionBehaviorCanJoinAllSpaces;
+        if (@available(macOS 13.0, *)) {
+            behavior &= ~(NSWindowCollectionBehaviorPrimary | NSWindowCollectionBehaviorAuxiliary);
+            behavior |= NSWindowCollectionBehaviorCanJoinAllApplications;
+        }
+        @try {
+            window.collectionBehavior = behavior;
+        } @catch (NSException *exception) {
+            // A rejected setter can have changed part of the window state.
+            @try { window.collectionBehavior = previous; } @catch (NSException *ignored) { (void)ignored; }
+            @throw exception;
+        }
+        if (!original) {
+            objc_setAssociatedObject(window, &overlayOriginalBehaviorKey, @(previous), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+        return true;
+    } @catch (NSException *exception) {
+        NSLog(@"Desktop pet fullscreen overlay rejected: %@: %@", exception.name, exception.reason);
+        return false;
     }
-    window.collectionBehavior = behavior;
 }

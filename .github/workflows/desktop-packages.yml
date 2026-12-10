@@ -11,7 +11,7 @@ permissions:
 jobs:
   macos:
     name: macOS universal DMG
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +27,10 @@ jobs:
           cache-on-failure: true
       - run: npm ci
       - run: npm test
+      - name: Test fullscreen overlay regression
+        run: |
+          clang -fobjc-arc -fobjc-exceptions -fblocks -framework AppKit tests/macos-overlay.m src-tauri/src/dock_menu.m -o "$RUNNER_TEMP/macos-overlay-test"
+          "$RUNNER_TEMP/macos-overlay-test"
       - name: Build universal app
         run: npm run tauri:build -- --target universal-apple-darwin --bundles app -- --locked
       - name: Verify both architectures

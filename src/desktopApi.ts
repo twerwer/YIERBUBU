@@ -72,6 +72,14 @@ declare global {
 }
 
 export const tauri = window.__TAURI__;
+export const petDragThreshold = 4;
+
+export function startPetDragging(): void {
+  if (!tauri) return;
+  void tauri.core.invoke('start_pet_dragging').catch((error: unknown) => {
+    console.warn('native pet drag failed', error);
+  });
+}
 
 export function formatVersion(version: string): string {
   const trimmed = version.trim();

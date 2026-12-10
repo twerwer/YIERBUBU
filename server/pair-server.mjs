@@ -1,23 +1,62 @@
 import {createServer} from 'node:http';
 import {randomBytes, randomInt} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {resolve,sep,extname} from 'node:path';
+import {resolve,sep,extname,dirname,relative,isAbsolute} from 'node:path';
 import {stat} from 'node:fs/promises';
-import {createReadStream} from 'node:fs';
+import {createReadStream,readFileSync,mkdirSync,writeFileSync,renameSync} from 'node:fs';
 import {WebSocket, WebSocketServer} from 'ws';
 
 const actions = new Set(['wave','heart','dance','yawn','water','tea','boba','noodle','drumstick','stretch','whistle','makeup','nosePick','phone','sleep','fishing',
   'stickerYierZuozhe','stickerYierFadai','stickerYierKaodian','stickerYierXingli','stickerYierBixin','stickerYierDadianna',
   'stickerBubuZuozhe','stickerBubuXingli','stickerBubuHekafei','stickerBubuZhanli','stickerHouseEat','stickerDuoBaobao','stickerDuoQitouBixin',
   'stickerDuoQinqin','stickerDuoZipai','stickerDuoDieluohan','stickerDuoMianduimian','stickerDuoBeihoubao','stickerDuoLinlanzi']);
-export const interactionMs = {pet:2400,poke:1800,heart:4560};
+const partnerActions=JSON.parse(readFileSync(new URL('../pair-interactions.json',import.meta.url),'utf8'));
+export const interactionMs=Object.fromEntries(Object.entries(partnerActions).map(([id,action])=>[id,action.ms]));
+const basic=new Set(['pet','poke','heart']);
 const graceMs=120_000, inviteMs=600_000;
 const cleanName = name => typeof name === 'string' ? name.trim().slice(0,20) || '小伙伴' : '小伙伴';
 const initialState = () => ({activity:'idle',action:null,startedAt:0,busyUntil:0});
 
-export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClients=200,staticRoot}={}) {
+export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClients=200,staticRoot,pairFile}={}) {
   const sessions=new Map(), rooms=new Set(), invites=new Map();
   const root=staticRoot?resolve(staticRoot):null;
+  const storage=pairFile?resolve(pairFile):null;
+  const underRoot=root && storage ? relative(root,storage) : null;
+  if(underRoot!==null && underRoot!=='..' && !underRoot.startsWith('..'+sep) && !isAbsolute(underRoot)){
+    throw new Error('PAIR_DATA_FILE must be outside the public static directory');
+  }
+  const confirmed=s=>s.room?.members.length===2;
+  // Only approved pairs survive restart; no messages, activity, or pending invitations go on disk.
+  if(storage){
+    mkdirSync(dirname(storage),{recursive:true,mode:0o700});
+    let saved;
+    try{saved=JSON.parse(readFileSync(storage,'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
+    if(saved!==undefined && (saved?.version!==1 || !Array.isArray(saved.pairs)))throw new Error('Invalid pair data');
+    for(const pair of saved?.pairs??[]){
+      if(!Array.isArray(pair) || pair.length!==2)throw new Error('Invalid saved pair');
+      const room={code:'',expires:0,pending:null,members:[]};
+      for(const entry of pair){
+        if(typeof entry?.token!=='string' || !/^[a-f0-9]{48}$/.test(entry.token) ||
+           typeof entry.id!=='string' || !/^[a-f0-9]{24}$/.test(entry.id) || sessions.has(entry.token)){
+          throw new Error('Invalid saved pair identity');
+        }
+        const session={...entry,room,waiting:null,ws:null,state:initialState(),disconnectedAt:0,cooldown:0,chatAfter:0};
+        sessions.set(session.token,session);room.members.push(session);
+      }
+      rooms.add(room);
+    }
+  }
+  function savePairs(added,removed){
+    if(!storage)return;
+    const pairs=[...rooms].filter(room=>room!==removed && room.members.length===2).map(room=>room.members);
+    if(added)pairs.push(added);
+    const data=pairs.map(members=>members.map(({id,token,name,character,acceptInteractions})=>({id,token,name,character,acceptInteractions})));
+    // Persist before acknowledging a change; atomic rename keeps the old data intact on failure.
+    const temp=storage+'.tmp';
+    writeFileSync(temp,JSON.stringify({version:1,pairs:data}),{mode:0o600});
+    renameSync(temp,storage);
+  }
+  let rememberedSessions=rooms.size*2;
   const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.png':'image/png','.webp':'image/webp','.jpg':'image/jpeg','.jpeg':'image/jpeg','.gif':'image/gif','.svg':'image/svg+xml','.ico':'image/x-icon','.woff2':'font/woff2'};
   const http=createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff');
@@ -45,7 +84,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
     wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws));
   });
   const send=(s,data)=>{if(s?.ws?.readyState===WebSocket.OPEN)s.ws.send(JSON.stringify({...data,serverTime:Date.now()}));};
-  const member=s=>({id:s.id,name:s.name,character:s.character,online:!!s.ws,acceptInteractions:s.acceptInteractions,state:s.state});
+  const member=s=>({id:s.id,name:s.name,character:s.character,online:!!s.ws,acceptInteractions:s.acceptInteractions,interactionVersion:s.interactionVersion,state:s.state});
   const snapshot=room=>{
     if(!room)return;
     for(const s of room.members)send(s,{type:'room',code:room.code,pending:room.pending?member(room.pending):null,members:room.members.map(member)});
@@ -54,6 +93,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
   function leave(s) {
     if(s.waiting) {const r=s.waiting;s.waiting=null;if(r.pending===s){r.pending=null;snapshot(r);}}
     const r=s.room;if(!r)return;
+    if(confirmed(s)){savePairs(null,r);rememberedSessions-=2;}
     invites.delete(r.code);rooms.delete(r);
     if(r.pending){send(r.pending,{type:'unpaired',reason:'邀请已取消'});r.pending.waiting=null;}
     for(const m of r.members){m.room=null;m.state=initialState();send(m,{type:'unpaired',reason:'配对已解除'});}
@@ -69,13 +109,15 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
       if(binary || !m || typeof m!=='object'){ws.close(1008,'invalid message');return;}
       if(!session){
         if(m.type!=='hello'){ws.close(1008,'hello required');return;}
-        const old=typeof m.token==='string'?sessions.get(m.token):null;
-        if(!old && sessions.size>=maxClients*4){ws.close(1013,'server busy');return;}
+        let old=typeof m.token==='string'?sessions.get(m.token):null;
         if(old?.ws){ws.close(1008,'session already connected');return;}
-        if(old && Date.now()-old.disconnectedAt>graceMs){leave(old);sessions.delete(old.token);}
-        session=old && sessions.has(old.token)?old:{id:randomBytes(12).toString('hex'),token:randomBytes(24).toString('hex'),name:cleanName(m.name),character:m.character==='布布'?'布布':'一二',acceptInteractions:true,state:initialState(),room:null,waiting:null,ws:null,disconnectedAt:0,cooldown:0,chatAfter:0};
+        if(old && !confirmed(old) && Date.now()-old.disconnectedAt>graceMs){leave(old);sessions.delete(old.token);old=null;}
+        if(!old && sessions.size-rememberedSessions>=maxClients*4){ws.close(1013,'server busy');return;}
+        session=old??{id:randomBytes(12).toString('hex'),token:randomBytes(24).toString('hex'),name:cleanName(m.name),character:m.character==='布布'?'布布':'一二',acceptInteractions:true,state:initialState(),room:null,waiting:null,ws:null,disconnectedAt:0,cooldown:0,chatAfter:0};
+        if(typeof m.acceptInteractions==='boolean')session.acceptInteractions=m.acceptInteractions;
+        session.interactionVersion=m.interactionVersion===2?2:1;
         session.ws=ws;sessions.set(session.token,session);clearTimeout(helloTimer);
-        send(session,{type:'welcome',token:session.token,me:member(session)});snapshot(session.room);
+        send(session,{type:'welcome',token:session.token,me:member(session),interactionVersion:2,paired:confirmed(session)});snapshot(session.room);
         if(session.waiting)send(session,{type:'waiting'});
         return;
       }
@@ -92,10 +134,17 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
         target.pending=s;s.waiting=target;send(s,{type:'waiting'});snapshot(target);
       } else if(m.type==='accept' || m.type==='reject') {
         if(!r || r.members[0]!==s || !r.pending)return;
-        const pending=r.pending;r.pending=null;pending.waiting=null;
-        if(m.type==='accept' && pending.ws && r.expires>Date.now()) {r.members.push(pending);pending.room=r;invites.delete(r.code);snapshot(r);}
+        const pending=r.pending;
+        const accepted=m.type==='accept' && pending.ws && r.expires>Date.now();
+        if(accepted){
+          try{savePairs([s,pending]);}catch(cause){console.error('Pair save failed:',cause.message);error(s,'无法保存配对，请稍后重试');return;}
+        }
+        r.pending=null;pending.waiting=null;
+        if(accepted){r.members.push(pending);pending.room=r;rememberedSessions+=2;invites.delete(r.code);snapshot(r);}
         else {send(pending,{type:'unpaired',reason:'配对申请未通过'});snapshot(r);}
-      } else if(m.type==='leave') {leave(s);send(s,{type:'unpaired',reason:'已退出'});
+      } else if(m.type==='leave') {
+        try{leave(s);send(s,{type:'unpaired',reason:'已退出'});}
+        catch(cause){console.error('Pair removal failed:',cause.message);error(s,'无法保存解除配对，请稍后重试');}
       } else if(m.type==='profile') {
         s.name=cleanName(m.name);s.character=m.character==='布布'?'布布':'一二';s.acceptInteractions=m.acceptInteractions!==false;snapshot(r);
       } else if(m.type==='state') {
@@ -116,7 +165,10 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
         const target=r?.members.find(x=>x!==s);
         if(!target?.ws){error(s,'对方未在线');return;}
         if(!target.acceptInteractions){error(s,'对方开启了免打扰');return;}
-        if(!Object.hasOwn(interactionMs,m.kind)){error(s,'不支持的互动');return;}
+        if(typeof m.kind!=='string' || !Object.hasOwn(partnerActions,m.kind)){error(s,'不支持的互动');return;}
+        if(!basic.has(m.kind) && (s.interactionVersion!==2 || target.interactionVersion!==2)){error(s,'双方更新后才能使用此动作');return;}
+        const action=partnerActions[m.kind];
+        if(action.owner && action.owner!==target.character){error(s,'对方角色不支持这个动作');return;}
         const now=Date.now();
         if(s.cooldown>now || target.cooldown>now){error(s,'动作进行中，请稍后再互动');return;}
         const playAt=Math.max(now+200,target.state.busyUntil);
@@ -135,7 +187,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
   const timer=setInterval(()=>{
     const now=Date.now();
     for(const ws of wss.clients){if(!ws.alive){ws.terminate();continue;}ws.alive=false;ws.ping();}
-    for(const [token,s] of sessions)if(!s.ws && now-s.disconnectedAt>graceMs){leave(s);sessions.delete(token);}
+    for(const [token,s] of sessions)if(!s.ws && !confirmed(s) && now-s.disconnectedAt>graceMs){leave(s);sessions.delete(token);}
     for(const r of rooms)if(r.members.length===1 && r.expires<now)leave(r.members[0]);
   },15_000);timer.unref();
   return {
@@ -145,6 +197,6 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
 }
 
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
-  const server=createPairServer({host:process.env.PAIR_HOST||'127.0.0.1',port:Number(process.env.PAIR_PORT||1431),origins:(process.env.PAIR_ORIGINS||'').split(',').filter(Boolean),staticRoot:process.env.PAIR_STATIC_ROOT});
+  const server=createPairServer({host:process.env.PAIR_HOST||'127.0.0.1',port:Number(process.env.PAIR_PORT||1431),origins:(process.env.PAIR_ORIGINS||'').split(',').filter(Boolean),staticRoot:process.env.PAIR_STATIC_ROOT,pairFile:process.env.PAIR_DATA_FILE||'pair-data/pairs.json'});
   const address=await server.listen();console.log(`双人服务已启动：http://${address.address}:${address.port}/health，WebSocket 路径 /pair`);
 }

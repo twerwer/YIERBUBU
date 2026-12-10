@@ -6,6 +6,9 @@ After=network.target
 Type=simple
 User=yierbubu
 Group=yierbubu
+StateDirectory=yierbubu-pair
+StateDirectoryMode=0700
+Environment=PAIR_DATA_FILE=/var/lib/yierbubu-pair/pairs.json
 WorkingDirectory=/opt/yierbubu/current
 EnvironmentFile=/etc/yierbubu-pair.env
 ExecStart=/usr/bin/env node server/pair-server.mjs

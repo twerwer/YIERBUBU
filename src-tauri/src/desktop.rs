@@ -481,7 +481,7 @@ pub fn set_pet_preference(
 
 #[tauri::command]
 pub fn start_pet_dragging(window: WebviewWindow) -> Result<(), String> {
-    if window.label() != "main" {
+    if !matches!(window.label(), "main" | "partner") {
         return Ok(());
     }
     #[cfg(windows)]
@@ -547,19 +547,6 @@ pub fn resize_pet_menu(window: WebviewWindow, height: f64) -> Result<(), String>
 }
 
 #[tauri::command]
-pub fn move_partner_window(window: WebviewWindow, dx: f64, dy: f64) -> Result<(), String> {
-    if window.label() != "partner" || !dx.is_finite() || !dy.is_finite() || dx.abs() > 10_000.0 || dy.abs() > 10_000.0 {
-        return Err("无效的伙伴窗口移动".into());
-    }
-    let scale = window.scale_factor().map_err(|error| error.to_string())?;
-    let position = window.outer_position().map_err(|error| error.to_string())?;
-    window.set_position(PhysicalPosition::new(
-        position.x.saturating_add((dx * scale).round() as i32),
-        position.y.saturating_add((dy * scale).round() as i32),
-    )).map_err(|error| error.to_string())
-}
-
-#[tauri::command]
 pub async fn set_partner_visible(app: AppHandle, visible: bool) -> Result<(), String> {
     async_runtime::spawn_blocking(move || -> tauri::Result<()> {
         if let Some(window) = app.get_webview_window("partner") {
@@ -584,6 +571,10 @@ pub async fn set_partner_visible(app: AppHandle, visible: bool) -> Result<(), St
         } else { reset_position(&window, LogicalSize::new(size.width as f64 / scale, size.height as f64 / scale))?; }
         #[cfg(windows)]
         clear_window_border(&window);
+        #[cfg(target_os = "macos")]
+        if app.state::<Desktop>().file.lock().unwrap().saved.macos_over_fullscreen {
+            crate::dock_menu::set_overlay(&window, true)?;
+        }
         window.show()
     }).await.map_err(|error| error.to_string())?.map_err(|error| error.to_string())
 }
@@ -596,29 +587,90 @@ fn partner_position(main: PhysicalPosition<i32>, size: PhysicalSize<u32>, gap: i
     PhysicalPosition::new(x.clamp(origin.x, max_x), main.y.clamp(origin.y, max_y))
 }
 
+// 用伙伴窗口的物理坐标定位，保留跨屏、DPI 和任务栏工作区边界。
+fn duo_chat_position(
+    anchor: PhysicalPosition<i32>, pet: PhysicalSize<u32>, popup: PhysicalSize<u32>,
+    origin: PhysicalPosition<i32>, screen: PhysicalSize<u32>,
+) -> (PhysicalPosition<i32>, &'static str) {
+    let left = (anchor.x + pet.width as i32 / 2 - popup.width as i32 / 2)
+        .clamp(origin.x, origin.x + (screen.width as i32 - popup.width as i32).max(0));
+    let above = anchor.y + pet.height as i32 / 8 - popup.height as i32;
+    let below = anchor.y + pet.height as i32 * 3 / 5;
+    let bottom = origin.y + screen.height as i32;
+    let max_y = origin.y + (screen.height as i32 - popup.height as i32).max(0);
+    if above >= origin.y {
+        (PhysicalPosition::new(left, above.min(max_y)), "above")
+    } else if below + popup.height as i32 <= bottom {
+        (PhysicalPosition::new(left, below.clamp(origin.y, max_y)), "below")
+    } else {
+        (PhysicalPosition::new(left, above.clamp(origin.y, max_y)), "above")
+    }
+}
+
 #[tauri::command]
 pub async fn open_duo_window(app: AppHandle, mode: Option<String>) -> Result<(), String> {
     async_runtime::spawn_blocking(move || -> tauri::Result<()> {
-        let mode = if mode.as_deref() == Some("chat") { "chat" } else { "room" };
-        let size = LogicalSize::new(414.0, if mode == "chat" { 310.0 } else { 540.0 });
-        if let Some(window) = app.get_webview_window("duo") {
-            window.set_size(size)?;
-            window.set_title(if mode == "chat" { "和小伙伴说句话" } else { "双人陪伴 · 房间" })?;
-            window.emit("duo-panel-mode", mode)?;
-            window.unminimize()?;
-            window.show()?;
-            return window.set_focus();
+        let chat = mode.as_deref() == Some("chat");
+        let mode = if chat { "chat" } else { "room" };
+        let title = if chat { "和小伙伴说句话" } else { "双人陪伴 · 房间" };
+        let size = LogicalSize::new(414.0, if chat { 320.0 } else { 540.0 });
+        let window = if let Some(window) = app.get_webview_window("duo") {
+            window
+        } else {
+            WebviewWindowBuilder::new(&app, "duo", tauri::WebviewUrl::App(format!("duo.html?panel={mode}").into()))
+                .title(title).inner_size(size.width, size.height).min_inner_size(360.0, 280.0)
+                .transparent(true).decorations(!chat).shadow(false).visible(false).maximizable(false)
+                .build()?
+        };
+        window.set_decorations(!chat)?;
+        window.set_always_on_top(chat)?;
+        window.set_resizable(!chat)?;
+        window.set_title(title)?;
+        window.unminimize()?;
+        window.set_size(size)?;
+        if chat {
+            let anchor = app.get_webview_window("partner")
+                .filter(|pet| pet.is_visible().unwrap_or(false))
+                .or_else(|| app.get_webview_window("main"));
+            if let Some(pet) = anchor {
+                if let Some(monitor) = pet.current_monitor()? {
+                    let area = monitor.work_area();
+                    let (position, side) = duo_chat_position(
+                        pet.outer_position()?, pet.outer_size()?, size.to_physical(monitor.scale_factor()), area.position, area.size,
+                    );
+                    window.set_position(position)?;
+                    window.emit("duo-chat-side", side)?;
+                }
+            }
+            #[cfg(windows)]
+            clear_window_border(&window);
         }
-        WebviewWindowBuilder::new(&app, "duo", tauri::WebviewUrl::App(format!("duo.html?panel={mode}").into()))
-            .title(if mode == "chat" { "和小伙伴说句话" } else { "双人陪伴 · 房间" })
-            .inner_size(size.width, size.height)
-            .min_inner_size(360.0, 280.0).maximizable(false)
-            .build()?;
-        Ok(())
-    })
-    .await
-    .map_err(|error| error.to_string())?
-    .map_err(|error| error.to_string())
+        window.emit("duo-panel-mode", mode)?;
+        window.show()?;
+        window.set_focus()
+    }).await.map_err(|error| error.to_string())?.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn set_chat_unread(app: AppHandle, window: WebviewWindow, count: u16, attention: bool) -> Result<(), String> {
+    if window.label() != "duo" { return Err("无效的聊天窗口".into()); }
+    let count = count.min(999);
+    if let Some(tray) = app.tray_by_id("pet-tray") {
+        let tooltip = if count > 0 { format!("一二和布布 · {count} 条未读消息") } else { "一二和布布".into() };
+        tray.set_tooltip(Some(tooltip)).map_err(|error| error.to_string())?;
+    }
+    if count == 0 {
+        window.request_user_attention(None).map_err(|error| error.to_string())?;
+    } else if attention {
+        window.request_user_attention(Some(tauri::UserAttentionType::Informational)).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_duo_window(window: WebviewWindow) -> Result<(), String> {
+    if window.label() != "duo" { return Err("无效的聊天窗口".into()); }
+    window.hide().map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -689,15 +741,26 @@ fn tray_owner(tray: &TrayIcon) -> tauri::Result<windows::Win32::Foundation::HWND
 
 #[cfg(target_os = "macos")]
 fn set_over_fullscreen(app: &AppHandle, enabled: bool) -> tauri::Result<()> {
-    app.set_activation_policy(if enabled {
+    let previous = app.state::<Desktop>().file.lock().unwrap().saved.macos_over_fullscreen;
+    let mut applied = Vec::new();
+    for label in ["main", "pet-menu", "partner"] {
+        if let Some(window) = app.get_webview_window(label) {
+            if let Err(error) = crate::dock_menu::set_overlay(&window, enabled) {
+                for applied_window in applied {
+                    let _ = crate::dock_menu::set_overlay(&applied_window, previous);
+                }
+                return Err(error);
+            }
+            applied.push(window);
+        }
+    }
+    if let Err(error) = app.set_activation_policy(if enabled {
         tauri::ActivationPolicy::Accessory
     } else {
         tauri::ActivationPolicy::Regular
-    })?;
-    for label in ["main", "pet-menu"] {
-        if let Some(window) = app.get_webview_window(label) {
-            crate::dock_menu::set_overlay(&window, enabled)?;
-        }
+    }) {
+        for window in applied { let _ = crate::dock_menu::set_overlay(&window, previous); }
+        return Err(error);
     }
     Ok(())
 }
@@ -830,7 +893,22 @@ pub fn setup(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
     app.on_menu_event(handle_menu_event);
     #[cfg(target_os = "macos")]
     if macos_over_fullscreen {
-        set_over_fullscreen(app.handle(), true)?;
+        if let Err(error) = set_over_fullscreen(app.handle(), true) {
+            // A previously enabled option must not prevent the app from starting.
+            eprintln!("failed to restore fullscreen overlay: {error}");
+            for label in ["main", "pet-menu", "partner"] {
+                if let Some(window) = app.get_webview_window(label) {
+                    let _ = crate::dock_menu::set_overlay(&window, false);
+                }
+            }
+            let _ = app.handle().set_activation_policy(tauri::ActivationPolicy::Regular);
+            let desktop = app.state::<Desktop>();
+            let mut file = desktop.file.lock().unwrap();
+            file.saved.macos_over_fullscreen = false;
+            if let Err(save_error) = file.save() {
+                eprintln!("failed to save fullscreen recovery: {save_error}");
+            }
+        }
     }
     #[cfg(target_os = "macos")]
     crate::dock_menu::install(app.handle());
@@ -1788,6 +1866,18 @@ mod tests {
         assert_eq!(partner_position(PhysicalPosition::new(1500, 760), size, 12, origin, screen), PhysicalPosition::new(1152, 760));
         assert_eq!(partner_position(PhysicalPosition::new(10, 30), size, 12, origin, screen), PhysicalPosition::new(358, 30));
         assert_eq!(partner_position(PhysicalPosition::new(-1800, 900), size, 12, PhysicalPosition::new(-1920, 0), screen), PhysicalPosition::new(-1452, 760));
+    }
+
+    #[test]
+    fn duo_chat_anchors_above_head_or_flips_inside_monitor() {
+        let origin = PhysicalPosition::new(-1920, 0);
+        let screen = PhysicalSize::new(1920, 1040);
+        let pet = PhysicalSize::new(336, 280);
+        let popup = PhysicalSize::new(414, 320);
+        assert_eq!(duo_chat_position(PhysicalPosition::new(-1800, 600), pet, popup, origin, screen),
+            (PhysicalPosition::new(-1839, 315), "above"));
+        assert_eq!(duo_chat_position(PhysicalPosition::new(-1910, 18), pet, popup, origin, screen),
+            (PhysicalPosition::new(-1920, 186), "below"));
     }
 
     #[test]

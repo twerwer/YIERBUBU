@@ -3,6 +3,44 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 const compiled = await build({ entryPoints: ['src/companion.ts'], bundle: true, write: false, platform:'node',format:'esm' });
 const {advanceCompanion,defaultCompanionSettings:newSettings,newCompanionState,localDay,normalizeCompanion,restoreCompanionState} = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
+const chatBundle=await build({entryPoints:['src/pairChat.ts'],bundle:true,write:false,platform:'node',format:'esm'});
+const chat=await import(`data:text/javascript;base64,${Buffer.from(chatBundle.outputFiles[0].text).toString('base64')}`);
+
+test('unread tracks only incoming messages outside active chat and isolates conversations',()=>{
+  let unread=chat.receiveUnread({},'alice',false,false);
+  unread=chat.receiveUnread(unread,'alice',false,false);
+  unread=chat.receiveUnread(unread,'bob',false,false);
+  assert.deepEqual(unread,{alice:2,bob:1});
+  assert.equal(chat.receiveUnread(unread,'alice',true,false),unread,'own echo is not unread');
+  assert.deepEqual(chat.receiveUnread(unread,'alice',false,true),{alice:0,bob:1});
+  assert.equal(chat.receiveUnread({alice:999},'alice',false,false).alice,999);
+});
+test('unread restores valid counts across restarts and ignores corrupt storage values',()=>{
+  const saved=new Map();
+  const restore=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)}});
+  try{
+    chat.saveUnread({alice:3,bob:1});assert.deepEqual(chat.loadUnread(),{alice:3,bob:1});
+    chat.saveUnread({alice:0,bob:-1,bad:'9',large:1001,fraction:1.5});
+    assert.deepEqual(chat.loadUnread(),{large:999});
+  }finally{if(restore)Object.defineProperty(globalThis,'localStorage',restore);else delete globalThis.localStorage;}
+});
+test('local chat history isolates peers, deduplicates, bounds and restores messages',()=>{
+  const a=chat.chatThread('ws://local/pair','me','a'),b=chat.chatThread('ws://local/pair','me','b');
+  const message={id:'1',from:'a',name:'伙伴甲',text:'你好',at:1};
+  let history=chat.appendChat({},a,'甲',message);
+  assert.equal(chat.appendChat(history,a,'甲',message),history);
+  history=chat.appendChat(history,b,'乙',{...message,from:'b',text:'只有乙看到'});
+  for(let i=2;i<=110;i++) history=chat.appendChat(history,a,'甲',{...message,id:String(i),at:i});
+  assert.equal(history[a].messages.length,100);
+  assert.equal(history[a].messages[0].id,'11');
+  assert.equal(history[b].messages[0].text,'只有乙看到');
+  const saved=new Map();
+  const restore=Object.getOwnPropertyDescriptor(globalThis,'localStorage');
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)}});
+  try{assert.equal(chat.saveChatHistory(history),true);assert.deepEqual(chat.loadChatHistory(),history);}
+  finally{if(restore)Object.defineProperty(globalThis,'localStorage',restore);else delete globalThis.localStorage;}
+});
 const at = (day,h,m,s=0) => new Date(2026,11,day,h,m,s).getTime();
 
 test('water timer excludes suspension and clock rollback', () => {

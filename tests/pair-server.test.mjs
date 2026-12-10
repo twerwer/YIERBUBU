@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {once} from 'node:events';
 import {WebSocket} from 'ws';
 import {createPairServer} from '../server/pair-server.mjs';
-import {mkdtemp,mkdir,writeFile,unlink,rmdir} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,unlink,rmdir,rm,readFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -83,6 +83,28 @@ test('do-not-disturb prevents incoming interactions',async t=>{
   a.send({type:'interact',kind:'heart'});assert.match((await a.wait(m=>m.type==='error')).message,/免打扰/);
   assert.equal(b.messages.some(m=>m.type==='interaction'),false);
 });
+test('extended interactions negotiate capability, role and whitelist',async t=>{
+  const server=createPairServer({port:0}),address=await server.listen(),url=`ws://127.0.0.1:${address.port}/pair`;
+  t.after(()=>server.close());
+  const a=await client(url,{interactionVersion:2}),b=await client(url,{character:'布布',interactionVersion:2});
+  assert.equal(a.welcome.interactionVersion,2);await pair(a,b);
+  a.send({type:'interact',kind:'makeup'});
+  assert.match((await a.wait(m=>m.type==='error')).message,/角色/);a.clear();
+  a.send({type:'interact',kind:'constructor'});
+  assert.match((await a.wait(m=>m.type==='error')).message,/不支持/);a.clear();
+  a.send({type:'interact',kind:'stickerDuoBaobao'});
+  const motion=await b.wait(m=>m.type==='interaction');
+  assert.equal(motion.kind,'stickerDuoBaobao');assert.equal(motion.target,b.welcome.me.id);
+});
+test('an old partner receives only original interactions',async t=>{
+  const server=createPairServer({port:0}),address=await server.listen(),url=`ws://127.0.0.1:${address.port}/pair`;
+  t.after(()=>server.close());
+  const a=await client(url,{interactionVersion:2}),b=await client(url);
+  await pair(a,b);a.send({type:'interact',kind:'wave'});
+  assert.match((await a.wait(m=>m.type==='error')).message,/更新/);
+  a.send({type:'interact',kind:'pet'});
+  assert.equal((await b.wait(m=>m.type==='interaction')).kind,'pet');
+});
 test('disconnect marks partner offline; secret token restores the same pairing',async t=>{
   const {a,b,url}=await fixture(t);await pair(a,b);a.clear();
   b.ws.close();await once(b.ws,'close');
@@ -91,6 +113,50 @@ test('disconnect marks partner offline; secret token restores the same pairing',
   assert.equal(resumed.welcome.me.id,b.welcome.me.id);
   assert.equal((await resumed.wait(m=>m.type==='room')).members.length,2);
   resumed.send({type:'leave'});assert.match((await a.wait(m=>m.type==='unpaired')).reason,/解除/);
+});
+test('confirmed pairing survives server restart; explicit unpair persists while partner is offline',async t=>{
+  const folder=await mkdtemp(join(tmpdir(),'yierbubu-pairs-')),pairFile=join(folder,'private','pairs.json');
+  let server;
+  const start=async()=>{
+    server=createPairServer({port:0,pairFile});const addr=await server.listen();
+    return `ws://127.0.0.1:${addr.port}/pair`;
+  };
+  t.after(async()=>{await server?.close();await rm(folder,{recursive:true,force:true});});
+  let url=await start();
+  const a=await client(url,{name:'阿一'}),b=await client(url,{name:'小布',character:'布布'});
+  await pair(a,b);
+  const c=await client(url);
+  c.send({type:'create'});await c.wait(m=>m.type==='room');
+  a.send({type:'chat',text:'private-chat'});
+  await b.wait(m=>m.type==='chat');
+  assert.equal((await readFile(pairFile,'utf8')).includes('private-chat'),false);
+  await server.close();
+
+  url=await start();
+  const first=await client(url,{token:a.welcome.token});
+  const waiting=await first.wait(m=>m.type==='room');
+  assert.equal(first.welcome.me.id,a.welcome.me.id);
+  assert.equal(waiting.members.find(m=>m.id===b.welcome.me.id).online,false);
+  const forgotten=await client(url,{token:c.welcome.token});
+  assert.notEqual(forgotten.welcome.me.id,c.welcome.me.id);
+  const second=await client(url,{token:b.welcome.token,acceptInteractions:false});
+  const resumed=await first.wait(m=>m.type==='room' && m.members.every(x=>x.online));
+  assert.equal(second.welcome.me.id,b.welcome.me.id);
+  assert.equal(resumed.members.find(m=>m.id===b.welcome.me.id).acceptInteractions,false);
+  second.ws.close();await once(second.ws,'close');
+  first.clear();first.send({type:'leave'});await first.wait(m=>m.type==='unpaired');
+  await server.close();
+
+  url=await start();
+  const former=await client(url,{token:b.welcome.token});
+  assert.notEqual(former.welcome.me.id,b.welcome.me.id);
+  former.send({type:'interact',kind:'pet'});
+  assert.match((await former.wait(m=>m.type==='error')).message,/未在线/);
+  assert.deepEqual(JSON.parse(await readFile(pairFile,'utf8')).pairs,[]);
+});
+test('refuses to put resume credentials under the public static root',()=>{
+  const root=join(tmpdir(),'yierbubu-static');
+  assert.throws(()=>createPairServer({staticRoot:root,pairFile:join(root,'pairs.json')}),/outside/);
 });
 test('host rejection releases applicant to create another room',async t=>{
   const {a,b}=await fixture(t);a.send({type:'create'});const room=await a.wait(m=>m.type==='room');

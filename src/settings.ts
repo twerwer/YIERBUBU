@@ -297,10 +297,23 @@ form.addEventListener('submit', (event) => event.preventDefault());
 form.addEventListener('change', (event) => {
   const change = preferenceFor(event.target);
   if (!change) return;
+  const fullscreenInput=change.kind==='overFullscreen'?event.target as HTMLInputElement:null;
+  if(fullscreenInput)fullscreenInput.disabled=true;
   saving = saving.then(async () => {
-    const ok = await savePreference(change);
-    if (ok && change.kind === 'updateMode' && change.value === 'auto') {
-      void runUpdateCheck();
+    try {
+      const ok = await savePreference(change);
+      if(!ok && fullscreenInput){
+        // Show the native state after rollback, while keeping the error message visible.
+        try {
+          const settings=await tauri?.core.invoke<PetSettings>('get_pet_settings');
+          if(settings)fullscreenInput.checked=settings.overFullscreen===true;
+        } catch { /* Keep the visible error if native settings are unavailable. */ }
+      }
+      if (ok && change.kind === 'updateMode' && change.value === 'auto') {
+        void runUpdateCheck();
+      }
+    } finally {
+      if(fullscreenInput)fullscreenInput.disabled=false;
     }
   });
 });

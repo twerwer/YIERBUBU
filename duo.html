@@ -3,10 +3,10 @@
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>一二与布布 · 双人陪伴</title></head>
 <body><main>
   <header><div><small>YIERBUBU · 双人测试版</small><h1>一起待一会儿</h1></div><a href="/">返回桌宠预览</a></header>
-  <nav class="panel-tabs" aria-label="双人陪伴菜单"><button type="button" data-panel-tab="room">房间</button><button type="button" data-panel-tab="chat">说句话</button></nav>
+  <nav class="panel-tabs" aria-label="双人陪伴菜单"><button type="button" data-panel-tab="room">房间</button><button type="button" data-panel-tab="chat">说句话 <span id="chat-unread" role="status" aria-label="未读消息" hidden></span></button></nav>
   <section id="room-panel" class="connection" aria-label="房间">
-    <form id="connect-form"><div class="profile-fields"><label>你的昵称<input id="nickname" maxlength="20" value="小伙伴" required></label><label>角色<select id="character"><option>一二</option><option>布布</option></select></label></div><details class="server-options"><summary>连接设置</summary><label>服务地址<input id="endpoint" value="ws://127.0.0.1:1431/pair" required></label><div class="manual-connect"><button id="connect">连接服务</button><button type="button" id="disconnect" disabled>断开连接</button></div></details></form>
-    <p id="connection-status" class="hint" role="status">创建或加入房间时将自动连接。</p>
+    <form id="connect-form"><div class="profile-fields"><label>你的昵称<input id="nickname" maxlength="20" value="小伙伴" required></label><label>角色<select id="character"><option>一二</option><option>布布</option></select></label></div><details class="server-options"><summary>连接设置</summary><label>服务地址<input id="endpoint" value="ws://127.0.0.1:1431/pair" required></label><div class="manual-connect"><button id="connect">连接服务</button><button type="button" id="disconnect" disabled>暂停连接</button></div></details></form>
+    <p id="connection-status" class="hint" role="status">首次创建或加入房间时自动连接，配对后会自动恢复。</p>
     <div class="room-choices"><button id="create">创建房间</button><button id="show-join">加入房间</button></div>
     <div id="join-area" class="pair-controls" hidden><label for="invite">输入对方的邀请码</label><div class="join-row"><input id="invite" inputmode="numeric" maxlength="9" placeholder="9 位邀请码"><button id="join">加入</button></div></div>
     <div id="invitation" hidden><small>把邀请码发给小伙伴</small><div class="invitation-row"><input id="room-code" readonly aria-label="房间邀请码"><button id="copy-code">复制</button></div><small>十分钟有效，对方加入后由你确认。</small></div>
@@ -20,8 +20,24 @@
     <figure><figcaption><strong id="peer-name">等待小伙伴</strong><span id="peer-state">未配对</span></figcaption><div class="speech-slot"><div id="peer-bubble" class="speech-bubble peer-bubble" role="status" hidden><span></span></div></div><canvas id="peer-canvas" width="1200" height="1000" tabindex="0" role="button" aria-label="对方的人物，点击发起互动"></canvas></figure>
   </section>
   <section id="chat-panel" class="chat-panel" aria-label="双人聊天">
-    <p id="chat-peer-status" class="hint">配对后可以聊天，消息显示在人物气泡上。</p>
-    <form id="chat-form"><label for="chat-text">对小伙伴说句话</label><textarea id="chat-text" rows="2" maxlength="240" placeholder="输入聊天内容，显示在你的人物气泡上…" aria-describedby="chat-hint chat-count"></textarea><div class="chat-footer"><span id="chat-hint" class="hint">Enter 发送 · Shift + Enter 换行 · 气泡显示 12 秒</span><span id="chat-count">0 / 120</span><button id="chat-send" disabled>发送聊天</button></div></form>
+    <div class="chat-bubble-head">
+      <strong id="chat-peer-status">先在房间里配对</strong>
+      <div><button id="chat-room" type="button">房间</button><button id="chat-close" type="button" aria-label="关闭聊天">×</button></div>
+    </div>
+    <div class="chat-window-content">
+      <select id="chat-archive" aria-label="本机历史对话" hidden></select>
+      <ol id="chat-history" role="log" aria-label="聊天记录" tabindex="0"></ol>
+      <div id="chat-action-list" aria-label="选择伙伴动作" hidden><p id="chat-action-note" class="hint"></p></div>
+    </div>
+    <form id="chat-form">
+      <div class="chat-compose">
+        <button id="chat-actions" type="button" aria-controls="chat-action-list" aria-expanded="false">动作</button>
+        <textarea id="chat-text" rows="1" maxlength="240" aria-label="对小伙伴说句话" aria-describedby="chat-hint chat-count" placeholder="说句话…"></textarea>
+        <button id="chat-send" type="submit" disabled>发送</button>
+      </div>
+      <div class="chat-footer"><span id="chat-hint" class="hint">Enter 发送 · Shift + Enter 换行</span><span id="chat-count">0 / 120</span></div>
+      <p id="chat-event-status" role="status"></p>
+    </form>
   </section>
   <section class="controls" aria-label="互动控制">
     <label>点击对方时<select id="interaction"><option value="pet">摸摸头</option><option value="poke">戳戳脸</option><option value="heart">送个比心</option></select></label><button id="send" disabled>和对方互动</button>

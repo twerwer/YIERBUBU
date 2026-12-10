@@ -4,7 +4,8 @@ import {previewActions,recoveryMs} from './previewRenderer';
 import {preloadStickers} from './stickerPlayer';
 import {tauri,type PetPreferences,type PetSettings} from './desktopApi';
 import {readLocal,writeLocal} from './companion';
-import {duoKeys,interactionDurations,type Activity,type DuoMember,type DuoInteraction,type InteractionKind,type DesktopDuoState,type DesktopPairView} from './duoTypes';
+import {duoKeys,interactionDurations,legacyInteractions,partnerActions,type Activity,type DuoMember,type DuoInteraction,type InteractionKind,type DesktopDuoState,type DesktopPairView} from './duoTypes';
+import {appendChat,chatThread,loadChatHistory,saveChatHistory,loadUnread,saveUnread,receiveUnread} from './pairChat';
 
 const el=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const button=(id:string)=>el<HTMLButtonElement>(id);
@@ -22,18 +23,21 @@ let serverOffset=0, profileReady=false, localActivity:Activity='idle', activityU
 let localAction:{id:string;startedAt:number}|null=null, desktopSource:DesktopDuoState|null=null;
 let lastState='',lastPublish=0,lastFrame=0,lastInteractionAt=0;
 let pendingRoomAction:Record<string,unknown>|null=null;
+let interactionVersion=1;
 const compactPanel=!!tauri || new URLSearchParams(location.search).has('panel');
 function showPanel(mode:'room'|'chat',resize=false){
   document.body.dataset.panel=mode;
+  document.body.classList.toggle('desktop-chat-bubble',!!tauri && mode==='chat');
+  setActionsOpen(false);
   for(const tab of document.querySelectorAll<HTMLButtonElement>('[data-panel-tab]'))tab.setAttribute('aria-pressed',String(tab.dataset.panelTab===mode));
-  if(mode==='chat')chatText.focus();
+  if(mode==='chat'){renderHistory();chatText.focus();markRead();}
   if(resize && tauri)void tauri.core.invoke('open_duo_window',{mode});
 }
 let partnerVisible=false,partnerWindowPending=false,lastDesktopRequest='',partnerRetryAt=0;
 function syncDesktopPair(){
   if(!tauri)return;
   const visible=room && !!peer;
-  writeLocal(duoKeys.view,{at:Date.now(),me,peer:visible?peer:null,serverOffset,reactions:[...reactions.values()],bubbles:[...chatBubbles].map(([from,message])=>({from,...message}))} satisfies DesktopPairView);
+  writeLocal(duoKeys.view,{at:Date.now(),me,peer:visible?peer:null,serverOffset,reactions:[...reactions.values()],bubbles:[...chatBubbles].map(([from,message])=>({from,...message})),unread:currentUnread()} satisfies DesktopPairView);
   if(visible!==partnerVisible && !partnerWindowPending && Date.now()>=partnerRetryAt){
     partnerWindowPending=true;
     void tauri.core.invoke('set_partner_visible',{visible}).then(()=>{partnerVisible=visible;}).catch(()=>{
@@ -45,11 +49,91 @@ function syncDesktopPair(){
   if(request && request.id!==lastDesktopRequest){
     lastDesktopRequest=request.id;
     if(Date.now()-request.at>=0 && Date.now()-request.at<2000 && Object.hasOwn(interactionDurations,request.kind)){
-      select('interaction').value=request.kind;interact();
+      interact(request.kind);
     }
   }
 }
 const chatText=el<HTMLTextAreaElement>('chat-text');
+const historyList=el('chat-history'), actionList=el('chat-action-list');
+let chatHistory=loadChatHistory(), selectedArchive='';
+let unread=loadUnread();
+let shownHistory:unknown, shownMe='';
+
+function currentThread(){return peer && socket ? chatThread(socket.url,me.id,peer.id) : '';}
+function currentUnread(){return unread[currentThread()]||0;}
+function isReadingChat(){return document.body.dataset.panel==='chat' && !document.hidden && document.hasFocus();}
+function refreshUnread(attention=false){
+  const count=currentUnread(),badge=el('chat-unread');
+  badge.hidden=count===0;badge.textContent=count>99?'99+':String(count);
+  document.title=count?`(${count}) 小伙伴发来消息`:'一二与布布 · 双人陪伴';
+  if(tauri)void tauri.core.invoke('set_chat_unread',{count,attention}).catch(()=>status('未读已保留，系统提醒不可用'));
+  syncDesktopPair();
+}
+function markRead(){
+  const thread=currentThread();
+  if(!thread || !isReadingChat() || !unread[thread])return;
+  unread={...unread,[thread]:0};saveUnread(unread);refreshUnread();
+}
+window.addEventListener('focus',markRead);
+document.addEventListener('visibilitychange',markRead);
+function renderHistory(){
+  const current=currentThread();
+  const archive=select('chat-archive');
+  archive.hidden=!!current || Object.keys(chatHistory).length===0;
+  if(!archive.hidden){
+    const keys=Object.keys(chatHistory).reverse();
+    if(!keys.includes(selectedArchive))selectedArchive=keys[0];
+    archive.replaceChildren(...keys.map(key=>new Option(chatHistory[key]?.label || '历史对话',key)));
+    archive.value=selectedArchive;
+  }
+  const thread=chatHistory[current || selectedArchive];
+  if(thread===shownHistory && me.id===shownMe && historyList.hasChildNodes())return;
+  shownHistory=thread;shownMe=me.id;
+  historyList.replaceChildren();
+  const messages=Array.isArray(thread?.messages)?thread.messages:[];
+  if(!messages.length){
+    const empty=document.createElement('li');empty.className='hint chat-empty';
+    empty.textContent='还没有聊天记录';historyList.append(empty);
+    return;
+  }
+  // 历史会话的本机身份从保存的会话键读出，不使用新连接生成的 ID。
+  let localId=me.id;
+  if(!current){try{localId=JSON.parse(selectedArchive)[1];}catch{/* 旧记录按对方显示 */}}
+  for(const message of messages){
+    if(!message || typeof message.text!=='string')continue;
+    const group=document.createElement('li');group.className='chat-message';
+    const own=message.from===localId;group.classList.toggle('mine',own);
+    const meta=document.createElement('small');
+    meta.textContent=(own?'我':message.name || '伙伴')+' · '+new Date(message.at).toLocaleString('zh-CN',{hour:'2-digit',minute:'2-digit',month:'numeric',day:'numeric'});
+    const body=document.createElement('p');body.textContent=message.text;
+    group.append(meta,body);historyList.append(group);
+  }
+  historyList.scrollTop=historyList.scrollHeight;
+}
+function setActionsOpen(on:boolean){actionList.hidden=!on;button('chat-actions').setAttribute('aria-expanded',String(on));}
+select('chat-archive').addEventListener('change',()=>{selectedArchive=select('chat-archive').value;renderHistory();});
+button('chat-actions').addEventListener('click',()=>setActionsOpen(actionList.hidden));
+button('chat-room').addEventListener('click',()=>showPanel('room',true));
+function closeChat(){
+  if(tauri)void tauri.core.invoke('hide_duo_window');
+  else showPanel('room');
+}
+button('chat-close').addEventListener('click',closeChat);
+document.addEventListener('keydown',e=>{if(e.key==='Escape' && document.body.dataset.panel==='chat' && !e.isComposing){
+  if(!actionList.hidden){setActionsOpen(false);button('chat-actions').focus();}else closeChat();
+}});
+const actionButtons=new Map<InteractionKind,HTMLButtonElement>();
+for(const group of new Set(Object.values(partnerActions).map(action=>action.group))){
+  const title=document.createElement('h3');title.textContent=group;actionList.append(title);
+  const row=document.createElement('div');row.className='chat-action-grid';
+  for(const [kind,action] of Object.entries(partnerActions) as [InteractionKind,typeof partnerActions[InteractionKind]][]){
+    if(action.group!==group)continue;
+    const control=document.createElement('button');control.type='button';control.textContent=action.label;
+    control.addEventListener('click',()=>{if(interact(kind)){setActionsOpen(false);chatText.focus();}});
+    actionButtons.set(kind,control);row.append(control);
+  }
+  actionList.append(row);
+}
 let chatAfter=0, pendingChat:{text:string;draft:string}|null=null;
 const chatBubbles=new Map<string,{text:string;expiresAt:number}>();
 function clearChat(){chatBubbles.clear();el('self-bubble').hidden=true;el('peer-bubble').hidden=true;pendingChat=null;chatAfter=0;}
@@ -63,14 +147,20 @@ function updateBubbles(){
     if(text.textContent!==(message?.text??''))text.textContent=message?.text??'';
   }
 }
-const sessionKey='yierbubu-duo-session',prefsKey='yierbubu-duo-preferences';
+const sessionKey='yierbubu-duo-session',rememberedKey='yierbubu-duo-pair',prefsKey='yierbubu-duo-preferences';
+type PairIdentity={endpoint:string;token:string};
+let connectionIdentity:PairIdentity|null=null;
 const localDev=['127.0.0.1','localhost'].includes(location.hostname) && location.port==='1420';
 const defaultEndpoint=tauri ? 'ws://101.201.237.12:9000/pair' : localDev || !['http:','https:'].includes(location.protocol) ? endpoint.value : `${location.protocol==='https:'?'wss':'ws'}://${location.host}/pair`;
-const prefs=readLocal(prefsKey,{endpoint:defaultEndpoint,name:'小伙伴',character:'一二'});
-endpoint.value=prefs.endpoint;nickname.value=prefs.name;character.value=prefs.character==='布布'?'布布':'一二';desktop.checked=!!tauri;
-const status=(text:string)=>{el('event-status').textContent=text;};
+const prefs=readLocal(prefsKey,{endpoint:defaultEndpoint,name:'小伙伴',character:'一二',share:true,receive:true,desktop:!!tauri});
+endpoint.value=prefs.endpoint;nickname.value=prefs.name;character.value=prefs.character==='布布'?'布布':'一二';
+share.checked=prefs.share!==false;receive.checked=prefs.receive!==false;desktop.checked=prefs.desktop??!!tauri;
+const status=(text:string)=>{
+  el('event-status').textContent=text;
+  el('chat-event-status').textContent=text;
+};
 const serverNow=()=>Date.now()+serverOffset;
-function savePreferences(){writeLocal(prefsKey,{endpoint:endpoint.value,name:nickname.value,character:character.value});}
+function savePreferences(){writeLocal(prefsKey,{endpoint:endpoint.value.trim(),name:nickname.value,character:character.value,share:share.checked,receive:receive.checked,desktop:desktop.checked});}
 function send(data:Record<string,unknown>){if(socket?.readyState===WebSocket.OPEN)socket.send(JSON.stringify(data));}
 function profile(){send({type:'profile',name:nickname.value,character:character.value,acceptInteractions:receive.checked});savePreferences();}
 function refreshControls(){
@@ -82,27 +172,37 @@ function refreshControls(){
   button('leave').disabled=!connected || (!room && !waiting);
   button('send').disabled=!connected || !peer?.online || !peer.acceptInteractions || serverNow()<lastInteractionAt;
   button('chat-send').disabled=!connected || !peer?.online || serverNow()<chatAfter || !!pendingChat || !chatText.value.trim() || [...chatText.value.trim()].length>120;
-  const peerStatus=peer?`和 ${peer.name} 说句话${peer.online?'':' · 对方离线'}`:'先在“房间”中配对，再和小伙伴说句话。';
+  const peerStatus=peer?`${peer.name}${peer.online?' · 在线':' · 离线'}`:'先在房间里配对';
+  const extended=interactionVersion===2 && peer?.interactionVersion===2;
+  const note=extended?'动作会在对方桌宠上播放。':'进阶动作需要双方客户端及配对服务更新。';
+  if(el('chat-action-note').textContent!==note)el('chat-action-note').textContent=note;
+  for(const [kind,control] of actionButtons){
+    const action=partnerActions[kind],compatible=legacyInteractions.includes(kind)||extended;
+    control.disabled=button('send').disabled || !compatible || !!(action.owner && action.owner!==peer?.character);
+    control.title=!compatible?'双方和配对服务更新后可用':action.owner && action.owner!==peer?.character?`仅${action.owner}可用`:action.label;
+  }
   if(el('chat-peer-status').textContent!==peerStatus)el('chat-peer-status').textContent=peerStatus;
 }
 function resetRoom(reason='未配对'){
   room=false;waiting=false;peer=null;reactions.clear();lastInteractionAt=0;
   clearChat();
   el('invitation').hidden=true;input('room-code').value='';
-  el('pair-status').textContent=reason;el('request').hidden=true;refreshControls();
+  el('pair-status').textContent=reason;el('request').hidden=true;refreshControls();renderHistory();refreshUnread();
 }
 function connect(){
   clearTimeout(retry);stopped=false;profileReady=false;
   let url:URL;
   try {url=new URL(endpoint.value);if(!['ws:','wss:'].includes(url.protocol)||url.username||url.password)throw new Error();}
   catch {stopped=true;status('请输入有效的 ws:// 或 wss:// 服务地址');refreshControls();return;}
-  const identity=readSession();
+  const identity=readSession(url.href);
+  savePreferences();
   let ws:WebSocket;
   try {ws=new WebSocket(url);}catch{stopped=true;status('浏览器拒绝了连接，请检查服务协议和地址');refreshControls();return;}
   socket=ws;refreshControls();
   el('connection-status').textContent='正在连接…';
   ws.addEventListener('open',()=>{
-    send({type:'hello',token:identity?.endpoint===url.href?identity.token:undefined,name:nickname.value,character:character.value});
+    if(socket!==ws || stopped)return;
+    send({type:'hello',interactionVersion:2,token:identity?.token,name:nickname.value,character:character.value,acceptInteractions:receive.checked});
   });
   ws.addEventListener('message',e=>{
     if(socket!==ws)return;
@@ -110,22 +210,48 @@ function connect(){
     if(typeof m.serverTime==='number')serverOffset=m.serverTime-Date.now();
     if(m.type==='pong' && typeof m.sentAt==='number')serverOffset=m.serverTime-(m.sentAt+Date.now())/2;
     if(m.type==='welcome'){
-      // A server restart invalidates the old room and session token.
-      resetRoom();me=m.me;profileReady=true;sessionStorage.setItem(sessionKey,JSON.stringify({endpoint:url.href,token:m.token}));
+      resetRoom();me=m.me;interactionVersion=m.interactionVersion===2?2:1;profileReady=true;
+      connectionIdentity={endpoint:url.href,token:m.token};
+      try{sessionStorage.setItem(sessionKey,JSON.stringify(connectionIdentity));}catch{/* In-memory reconnect still works. */}
+      if(m.paired===false && identity && remembered(url.href)?.token===identity.token){
+        writeLocal(rememberedKey,null);status('原配对已解除或失效，需要重新配对');
+      }
       el('connection-status').textContent='已连接';profile();lastState='';publish(true);
       if(pendingRoomAction){send(pendingRoomAction);pendingRoomAction=null;}
     } else if(m.type==='room'){
       room=true;waiting=false;const own=m.members.find((x:DuoMember)=>x.id===me.id);if(own)me={...me,...own};
-      peer=m.members.find((x:DuoMember)=>x.id!==me.id)??null;
+      const next=m.members.find((x:DuoMember)=>x.id!==me.id)??null;
+      const changed=peer?.id!==next?.id;peer=next;
+      if(changed)renderHistory();
+      if(peer && connectionIdentity && (changed || !remembered(url.href))){
+        if(!writeLocal(rememberedKey,connectionIdentity))status('已配对，但无法保存本机配对配置');
+      }
       el('pair-status').textContent=peer?`已与 ${peer.name} 配对${peer.online?'':' · 对方离线，等待重连'}`:'等待小伙伴加入…';
       el('invitation').hidden=!!peer;input('room-code').value=peer?'':m.code;
       el('join-area').hidden=true;
       el('request').hidden=!m.pending;el('request-name').textContent=m.pending?`${m.pending.name} 申请与你配对`:'';
+      refreshUnread();markRead();
     } else if(m.type==='waiting'){waiting=true;el('pair-status').textContent='已申请，等待对方确认…';
-    } else if(m.type==='unpaired'){resetRoom(m.reason);status(m.reason);
+    } else if(m.type==='unpaired'){
+      if(remembered(url.href)?.token===connectionIdentity?.token)writeLocal(rememberedKey,null);
+      resetRoom(m.reason);status(m.reason);
     } else if(m.type==='chat'){
       if(![me.id,peer?.id].includes(m.from) || typeof m.text!=='string' || [...m.text].length>120 || !Number.isFinite(m.expiresAt))return;
       chatBubbles.set(m.from,{text:m.text,expiresAt:m.expiresAt});updateBubbles();
+      const thread=currentThread();
+      if(thread && typeof m.id==='string' && m.id.length<=100){
+        const own=m.from===me.id;
+        const previousHistory=chatHistory;
+        chatHistory=appendChat(chatHistory,thread,peer!.name,{id:m.id,from:m.from,name:own?me.name:peer!.name,text:m.text,at:Number.isFinite(m.serverTime)?m.serverTime:Date.now()});
+        if(previousHistory!==chatHistory){
+          unread=receiveUnread(unread,thread,own,isReadingChat());
+          // Keep unread storage bounded to the same conversations as history.
+          unread=Object.fromEntries(Object.entries(unread).filter(([key,count])=>key in chatHistory && count>0));
+          saveUnread(unread);refreshUnread(!own && !isReadingChat());
+        }
+        if(!saveChatHistory(chatHistory))status('消息已收到，但本地存储不可用');
+        renderHistory();
+      }
       if(m.from===me.id){
         if(pendingChat && pendingChat.text===m.text){if(chatText.value===pendingChat.draft){chatText.value='';updateChatCount();}pendingChat=null;}
         status('已发送，消息显示在你的人物气泡上');
@@ -134,7 +260,7 @@ function connect(){
       if(!Object.hasOwn(interactionDurations,m.kind) || ![me.id,peer?.id].includes(m.target))return;
       reactions.set(m.target,m);
       lastInteractionAt=m.playAt+interactionDurations[m.kind as InteractionKind]+500;
-      status(`${m.target===me.id?'收到':'已发送'}${{pet:'摸摸头',poke:'戳戳脸',heart:'比心'}[m.kind as InteractionKind]}${m.playAt-serverNow()>500?'，等当前动作结束后播放':''}`);
+      status(`${m.target===me.id?'收到':'已发送'}${partnerActions[m.kind as InteractionKind].label}${m.playAt-serverNow()>500?'，等当前动作结束后播放':''}`);
       if(m.target===me.id && desktop.checked){writeLocal(duoKeys.command,{...m,playAt:m.playAt-serverOffset,at:Date.now()});}
     } else if(m.type==='error'){pendingChat=null;status(m.message);}
     refreshControls();
@@ -143,12 +269,24 @@ function connect(){
   ws.addEventListener('close',e=>{
     if(socket!==ws)return;
     profileReady=false;me.online=false;if(peer)peer.online=false;reactions.clear();clearChat();
-    if(e.code===1008){stopped=true;el('connection-status').textContent='连接被拒绝，请重新连接';sessionStorage.removeItem(sessionKey);}
-    else el('connection-status').textContent=stopped?'已断开':'连接中断，3 秒后重连（服务保留配对约两分钟）';
+    if(e.code===1008 && e.reason!=='session already connected'){
+      stopped=true;el('connection-status').textContent='连接被拒绝，请重新连接';
+    }else el('connection-status').textContent=stopped?'连接已暂停，配对不变':'连接中断，3 秒后自动重连';
     refreshControls();if(!stopped)retry=window.setTimeout(connect,3000);
   });
 }
-function readSession():{endpoint:string;token:string}|null{try{return JSON.parse(sessionStorage.getItem(sessionKey)||'null');}catch{return null;}}
+function remembered(url:string):PairIdentity|null{
+  const saved=readLocal<PairIdentity|null>(rememberedKey,null);
+  return saved?.endpoint===url && typeof saved.token==='string'?saved:null;
+}
+function readSession(url:string):PairIdentity|null{
+  // A currently open browser tab keeps its own identity; fresh sessions restore the saved partner.
+  try{
+    const session=JSON.parse(sessionStorage.getItem(sessionKey)||'null') as PairIdentity|null;
+    if(session?.endpoint===url && typeof session.token==='string')return session;
+  }catch{/* Storage can be blocked in private contexts. */}
+  return connectionIdentity?.endpoint===url?connectionIdentity:remembered(url);
+}
 function ownState():void {
   const now=serverNow(),wall=Date.now();
   desktopSource=desktop.checked?readLocal<DesktopDuoState|null>(duoKeys.state,null):null;
@@ -175,7 +313,8 @@ function publish(force=false){
 }
 el<HTMLFormElement>('connect-form').addEventListener('submit',e=>{e.preventDefault();connect();});
 button('disconnect').addEventListener('click',()=>{
-  stopped=true;clearTimeout(retry);send({type:'leave'});socket?.close();resetRoom('已断开并解除配对');refreshControls();
+  stopped=true;clearTimeout(retry);pendingRoomAction=null;
+  socket?.close();el('connection-status').textContent='连接已暂停，配对不变';refreshControls();
 });
 function roomAction(action:Record<string,unknown>){
   if(profileReady){send(action);return;}
@@ -199,17 +338,19 @@ character.addEventListener('change',()=>{
   const save=tauri && desktop.checked?tauri.core.invoke('set_pet_preference',{change:{kind:'character',value:character.value}}):Promise.resolve();
   void save.then(()=>{profile();publish(true);}).catch(()=>status('角色切换失败，请重试'));
 });
-share.addEventListener('change',()=>publish(true));
-desktop.addEventListener('change',()=>{publish(true);status(desktop.checked?'已请求同步本机桌宠；主窗口须保持运行':'已切换为此窗口独立测试');});
+endpoint.addEventListener('change',savePreferences);
+share.addEventListener('change',()=>{savePreferences();publish(true);});
+desktop.addEventListener('change',()=>{savePreferences();publish(true);status(desktop.checked?'已请求同步本机桌宠；主窗口须保持运行':'已切换为此窗口独立测试');});
 button('play').addEventListener('click',()=>{
   if(desktop.checked){status('请取消“同步本机桌宠主窗口”后测试，或在桌宠主窗口选择动作');return;}
   localAction=select('action').value?{id:select('action').value,startedAt:serverNow()}:null;publish(true);
 });
-function interact(){
-  if(button('send').disabled){status(peer?.online?'暂时无法互动，请等待动作结束或检查对方免打扰设置':'对方尚未在线');return;}
-  send({type:'interact',kind:select('interaction').value});
+function interact(kind=select('interaction').value as InteractionKind):boolean {
+  if(button('send').disabled || actionButtons.get(kind)?.disabled){status(peer?.online?'暂时无法互动，请检查动作冷却、对方角色或免打扰设置':'对方尚未在线');return false;}
+  send({type:'interact',kind});
+  return true;
 }
-button('send').addEventListener('click',interact);peerCanvas.addEventListener('click',interact);
+button('send').addEventListener('click',()=>interact());peerCanvas.addEventListener('click',()=>interact());
 peerCanvas.addEventListener('keydown',e=>{if(e.code==='Space'||e.code==='Enter'){e.preventDefault();interact();}});
 function activity(kind:Activity){localActivity=kind;activityUntil=Date.now()+(kind==='typing'?900:500);publish();}
 selfCanvas.addEventListener('keydown',e=>{if(!e.ctrlKey&&!e.metaKey&&!e.altKey){if(e.code==='Space')e.preventDefault();activity('typing');}});
@@ -249,15 +390,23 @@ function frame(time:number){
   el('self-state').textContent=describe(me);
   el('peer-state').textContent=peer?(peer.online?describe(peer):'离线'):'未配对';
 }
-preloadStickers();refreshControls();requestAnimationFrame(frame);
+preloadStickers();refreshControls();renderHistory();requestAnimationFrame(frame);
 if(compactPanel){
   document.body.classList.add('compact-panel');
   const initialMode=new URLSearchParams(location.search).get('panel')==='chat'?'chat':'room';
   showPanel(initialMode);
-  if(tauri)void tauri.window.getCurrentWindow().listen<string>('duo-panel-mode',({payload})=>showPanel(payload==='chat'?'chat':'room')).then(()=>tauri?.core.invoke('open_duo_window',{mode:initialMode}));
   if(tauri){
-    void tauri.core.invoke<PetSettings>('get_pet_settings').then(settings=>{character.value=settings.preferences.character;});
-    void tauri.window.getCurrentWindow().listen<PetPreferences>('pet-preferences',({payload})=>{character.value=payload.character;});
+    const current=tauri.window.getCurrentWindow();
+    void current.listen<string>('duo-panel-mode',({payload})=>showPanel(payload==='chat'?'chat':'room'));
+    void current.listen<string>('duo-chat-side',({payload})=>{document.body.dataset.bubbleSide=payload;});
+    void current.listen<PetPreferences>('pet-preferences',({payload})=>{character.value=payload.character;savePreferences();});
   }
 }
+function resumeSavedPair(){
+  try{if(remembered(new URL(endpoint.value).href) && stopped)connect();}catch{/* Wait for a valid address. */}
+}
+if(tauri)void tauri.core.invoke<PetSettings>('get_pet_settings').then(settings=>{
+  if(desktop.checked)character.value=settings.preferences.character;
+}).catch(()=>{/* Use the saved profile if native settings are unavailable. */}).finally(resumeSavedPair);
+else resumeSavedPair();
 for(const tab of document.querySelectorAll<HTMLButtonElement>('[data-panel-tab]'))tab.addEventListener('click',()=>showPanel(tab.dataset.panelTab==='chat'?'chat':'room',true));
