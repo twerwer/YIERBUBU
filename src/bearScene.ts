@@ -1,3 +1,4 @@
+import {drawDeskDecoration} from './appearance';
 import {
   drawKeyboard, keyboardCenterX, referenceKeyPoint, typingShiftFor,
   type Facing, type KeyboardLayout, type KeyPlacement,
@@ -18,6 +19,10 @@ import { drawNoodleCupAndArms, drawNoodleEye, drawNoodleTorso } from './noodle';
 import { drawDrumstickOverlay } from './drumstick';
 import { drawGestureArms, drawGestureEffects, drawGestureEye, drawGestureMouth, drawGestureTorso } from './gestures';
 import type { LifePose } from './lifeMotion';
+import type { RpsPose } from './rpsMotion';
+import { drawRpsArms } from './rpsPaw';
+
+type SceneIdlePose = BearIdlePose | { kind: 'rps'; pose: RpsPose };
 
 export const scene = { width: 600, height: 500 };
 
@@ -297,7 +302,7 @@ function drawHead(
   ctx: CanvasRenderingContext2D, left: PawPose, right: PawPose | null,
   bothExtended: number, neckLift: number, character: Character, facing: Facing, rub: HeadRubMotion,
   sweat: SweatMotion | null, bodyPaths: readonly Path2D[] | undefined, gather = 0, align = 0,
-  deskIdle?: BearIdlePose | null, gazeOffset?: Point, life?: LifePose,
+  deskIdle?: SceneIdlePose | null, gazeOffset?: Point, life?: LifePose,
 ): HeadRenderResult {
   const rightReach = right?.reach ?? 0;
   const rightTurn = rightReach * (right?.headTurn ?? 0);
@@ -329,7 +334,7 @@ function drawHead(
   const eatPose = noodle ?? drumstick;
   const sleep = deskIdle?.kind === 'sleep' ? deskIdle.pose : null;
   const whistle = deskIdle?.kind === 'whistle' ? deskIdle.pose : null;
-  const gesture = deskIdle && (deskIdle.kind === 'wave' || deskIdle.kind === 'heart' || deskIdle.kind === 'dance' || deskIdle.kind === 'yawn' || deskIdle.kind === 'water' || deskIdle.kind === 'think') ? deskIdle.pose : null;
+  const gesture = deskIdle && (deskIdle.kind === 'wave' || deskIdle.kind === 'heart' || deskIdle.kind === 'dance' || deskIdle.kind === 'yawn' || deskIdle.kind === 'water' || deskIdle.kind === 'think' || deskIdle.kind === 'rps') ? deskIdle.pose : null;
   const nosePick = deskIdle?.kind === 'nosePick' && deskIdle.pose.expression > 0.003 ? deskIdle.pose : null;
   const idleDx = phone ? phone.hunch * 1.4 + phone.headExtraX : tea ? tea.headDx : boba ? boba.headDx : sleep ? sleep.headDx : gesture?.headDx ?? 0;
   const idleDy = phone ? phone.hunch * 10.2 + phone.headExtraY : tea ? tea.headDy : boba ? boba.headDy
@@ -816,13 +821,14 @@ export function drawWorkstation(
   ctx.globalAlpha *= opacity;
   drawKeyboard(ctx, pressDepths, character, devicesFacePet, keyboardLayout);
   drawMouse(ctx, mouse, character === '一二', devicesFacePet, mouseButtons);
+  drawDeskDecoration(ctx);
   ctx.restore();
 }
 
 export function drawBearScene(
   ctx: CanvasRenderingContext2D, leftMotion: PawMotion | null, rightMotion: PawMotion | null,
   workstation: Workstation, character: Character, facing: Facing, rub: HeadRubMotion,
-  sweat: SweatMotion | null, chair?: ChairMotion, workstationOpacity = 1, deskIdle?: BearIdlePose | null,
+  sweat: SweatMotion | null, chair?: ChairMotion, workstationOpacity = 1, deskIdle?: SceneIdlePose | null,
   characterOnly = false, gazeOffset?: Point, typingLean = 0, life?: LifePose,
 ): HeadHitArea {
   const { mouse } = workstation;
@@ -834,7 +840,7 @@ export function drawBearScene(
   const drumstick = deskIdle?.kind === 'drumstick' ? deskIdle.pose : null;
   const sleep = deskIdle?.kind === 'sleep' ? deskIdle.pose : null;
   const nosePick = deskIdle?.kind === 'nosePick' ? deskIdle.pose : null;
-  const gesture = deskIdle && (deskIdle.kind === 'wave' || deskIdle.kind === 'heart' || deskIdle.kind === 'dance' || deskIdle.kind === 'yawn' || deskIdle.kind === 'water') ? deskIdle.pose : null;
+  const gesture = deskIdle && (deskIdle.kind === 'wave' || deskIdle.kind === 'heart' || deskIdle.kind === 'dance' || deskIdle.kind === 'yawn' || deskIdle.kind === 'water' || deskIdle.kind === 'rps') ? deskIdle.pose : null;
   const idleBusy = phone ? phone.pawBlend : tea ? tea.armReach : boba ? boba.armReach : noodle ? noodle.armReach : drumstick ? drumstick.armReach : sleep ? sleep.pawFold : gesture?.amount ?? 0;
   const pawFree = 1 - idleBusy;
   const leftReach = smoothStep(leftMotion?.swing ?? 0) * pawFree;
@@ -1035,7 +1041,8 @@ export function drawBearScene(
     ctx.restore();
   }
   // Shoulders tuck under the head; raised arms must not draw a seam across the cheeks.
-  if (gesture) drawGestureArms(ctx, colors[character].fur, gesture);
+  if (gesture?.kind === 'rps') drawRpsArms(ctx, colors[character].fur, gesture);
+  else if (gesture) drawGestureArms(ctx, colors[character].fur, gesture);
   const head = drawHead(ctx, left, right, bothExtended, neckLift, character, headFacing, rub, sweat, bodyPaths,
     chair?.swivel ?? 0, chair?.headAlign, deskIdle, gazeOffset, life);
   if (gesture) {

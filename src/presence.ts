@@ -15,4 +15,9 @@ export interface PartnerReminder {
   kind: PartnerReminderKind;
   name: string;
   expiresAt: number;
+  canReply?: boolean;
+}
+export type ReminderResponse='done'|'later';
+export function reminderResponseText(kind:PartnerReminderKind,response:ReminderResponse):string {
+  return response==='later'?'等会儿就来':({water:'喝过水啦',meal:'吃过饭啦',off:'收工啦'} as const)[kind];
 }

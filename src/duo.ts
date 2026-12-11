@@ -1,5 +1,8 @@
 import './duo.css';
+import './petSpeech.css';
+import {createReminderCard} from './reminderCard';
 import {createRpsPanel,type RpsCommand,type RpsGame} from './rpsGame';
+import {rpsFrame} from './rpsMotion';
 import {drawDuoMember} from './duoRenderer';
 import {previewActions,recoveryMs} from './previewRenderer';
 import {preloadStickers} from './stickerPlayer';
@@ -7,7 +10,7 @@ import {tauri,type PetPreferences,type PetSettings} from './desktopApi';
 import {localDay,readLocal,writeLocal} from './companion';
 import {todayInput} from './dailyInput';
 import {duoKeys,interactionDurations,legacyInteractions,partnerActions,type Activity,type DuoMember,type DuoInteraction,type InteractionKind,type DesktopDuoState,type DesktopPairView,type DesktopPairRequest} from './duoTypes';
-import {isPartnerReminder,normalizePresence,partnerReminderLabels,presenceLabels,type PartnerReminder,type PartnerReminderKind} from './presence';
+import {isPartnerReminder,normalizePresence,partnerReminderLabels,presenceLabels,reminderResponseText,type PartnerReminder,type PartnerReminderKind,type ReminderResponse} from './presence';
 import {appendChat,chatThread,loadChatHistory,saveChatHistory,loadUnread,saveUnread,receiveUnread} from './pairChat';
 
 const el=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
@@ -30,6 +33,10 @@ let localTypingCount=0,localTypingAt=0;
 let pendingRoomAction:Record<string,unknown>|null=null;
 let interactionVersion=1,dailyInputSupported=false,lastDaily='',keyProjection=false;
 let reminderSupported=false,lastReminderAt=0;
+let reminderReplySupported=false;
+const incomingReminders=new Map<string,PartnerReminder>();
+const reminderHost=document.createElement('div');reminderHost.className='duo-reminder-host';document.body.append(reminderHost);
+const partnerReminderCards=createReminderCard(reminderHost,()=>{},()=>{},replyToReminder);
 let reminderStatus:{text:string;until:number}|undefined;
 let rpsSupported=false, rps:RpsGame|null=null;
 let rpsNotice:{text:string;until:number}|undefined;
@@ -60,7 +67,8 @@ function syncDesktopPair(){
   if(request && request.id!==lastDesktopRequest){
     lastDesktopRequest=request.id;
     if(Date.now()-request.at>=0 && Date.now()-request.at<2000){
-      if('rps' in request) actOnRps(request.rps);
+      if('reply' in request)replyToReminder(request.reply.id,request.reply.response);
+      else if('rps' in request) actOnRps(request.rps);
       else if('reminder' in request && isPartnerReminder(request.reminder)) remindPartner(request.reminder);
       else if('kind' in request && Object.hasOwn(interactionDurations,request.kind)) interact(request.kind);
     }
@@ -300,6 +308,7 @@ function refreshControls(){
 }
 function resetRoom(reason='未配对'){
   room=false;waiting=false;peer=null;reactions.clear();lastInteractionAt=0;lastDaily='';reminderStatus=undefined;
+  incomingReminders.clear();partnerReminderCards.clearPartners();
   rps=null;rpsNotice=undefined;chatRps(null,0);
   if(tauri)writeLocal(duoKeys.partnerReminder,null);
   clearChat();
@@ -319,7 +328,7 @@ function connect(){
   el('connection-status').textContent='正在连接…';
   ws.addEventListener('open',()=>{
     if(socket!==ws || stopped)return;
-    send({type:'hello',interactionVersion:2,reminderVersion:1,rpsVersion:1,token:identity?.token,name:nickname.value,character:character.value,acceptInteractions:receive.checked});
+    send({type:'hello',interactionVersion:2,reminderVersion:1,reminderReplyVersion:1,rpsVersion:1,token:identity?.token,name:nickname.value,character:character.value,acceptInteractions:receive.checked});
   });
   ws.addEventListener('message',e=>{
     if(socket!==ws)return;
@@ -328,6 +337,7 @@ function connect(){
     if(m.type==='pong' && typeof m.sentAt==='number')serverOffset=m.serverTime-(m.sentAt+Date.now())/2;
     if(m.type==='welcome'){
       resetRoom();me=m.me;interactionVersion=m.interactionVersion===2?2:1;profileReady=true;dailyInputSupported=m.dailyInputVersion===1;reminderSupported=m.reminderVersion===1;rpsSupported=m.rpsVersion===1;lastReminderAt=0;
+      reminderReplySupported=m.reminderReplyVersion===1;
       connectionIdentity={endpoint:url.href,token:m.token};
       try{sessionStorage.setItem(sessionKey,JSON.stringify(connectionIdentity));}catch{/* In-memory reconnect still works. */}
       if(m.paired===false && identity && remembered(url.href)?.token===identity.token){
@@ -384,16 +394,35 @@ function connect(){
       if(rps?.id===m.id){rps=null;chatRps(null,0);if(m.reason){status(m.reason);rpsNotice={text:m.reason,until:Date.now()+4000};}syncDesktopPair();}
     } else if(m.type==='reminder'){
       if(!peer || m.from!==peer.id || !isPartnerReminder(m.kind) || typeof m.id!=='string' || !Number.isFinite(m.expiresAt))return;
-      const message:PartnerReminder={id:m.id,kind:m.kind,name:peer.name,expiresAt:m.expiresAt-serverOffset};
+      const message:PartnerReminder={id:m.id,kind:m.kind,name:peer.name,expiresAt:m.expiresAt-serverOffset,canReply:m.canReply===true && reminderReplySupported};
+      if(message.expiresAt<=Date.now())return;
+      for(const [id,note] of incomingReminders)if(note.kind===message.kind || note.expiresAt<=Date.now())incomingReminders.delete(id);
+      incomingReminders.set(message.id,message);
       if(desktop.checked)writeLocal(duoKeys.partnerReminder,message);
       else {
+        partnerReminderCards.showPartner(message);
         chatBubbles.set(peer.id,{text:peer.name+'提醒你'+partnerReminderLabels[message.kind],expiresAt:m.expiresAt});
         updateBubbles();
       }
       status(peer.name+'提醒你'+partnerReminderLabels[message.kind]);
     } else if(m.type==='reminderSent'){
       const kind:unknown=m.kind;
-      if(isPartnerReminder(kind))setReminderStatus('已提醒伙伴'+partnerReminderLabels[kind]);
+      if(isPartnerReminder(kind))setReminderStatus('已提醒伙伴'+partnerReminderLabels[kind]+(m.canReply?'，等待回应':''));
+    } else if(m.type==='reminderReply'){
+      if(!peer || ![peer.id,me.id].includes(m.from) || !isPartnerReminder(m.kind) || !['done','later'].includes(m.response) || typeof m.id!=='string' || !Number.isFinite(m.expiresAt))return;
+      const text=reminderResponseText(m.kind,m.response);
+      if(m.from===me.id){
+        incomingReminders.delete(m.id);partnerReminderCards.acknowledge(m.id);
+        if(readLocal<PartnerReminder|null>(duoKeys.partnerReminder,null)?.id===m.id)writeLocal(duoKeys.partnerReminder,null);
+      }
+      chatBubbles.set(m.from,{text,expiresAt:m.expiresAt});updateBubbles();
+      setReminderStatus(m.from===me.id?'已回应伙伴：'+text:peer.name+'：'+text);
+      if(m.response==='done' && Number.isFinite(m.playAt)){
+        const reaction={id:'reply:'+m.id,target:m.from,from:m.from,kind:'wave' as const,playAt:m.playAt};
+        reactions.set(m.from,reaction);
+        if(m.from===me.id && desktop.checked)writeLocal(duoKeys.command,{...reaction,playAt:m.playAt-serverOffset,at:Date.now()});
+      }
+      syncDesktopPair();
     } else if(m.type==='interaction'){
       if(!Object.hasOwn(interactionDurations,m.kind) || ![me.id,peer?.id].includes(m.target))return;
       reactions.set(m.target,m);
@@ -516,6 +545,11 @@ function reminderBlock():string {
 function setReminderStatus(text:string){
   status(text);reminderStatus={text,until:Date.now()+4000};
 }
+function replyToReminder(id:string,response:ReminderResponse):boolean {
+  const note=incomingReminders.get(id);
+  if(!profileReady || !peer?.online || !note?.canReply || note.expiresAt<=Date.now() || !['done','later'].includes(response))return false;
+  send({type:'reminderReply',id,response});return true;
+}
 function remindPartner(kind:PartnerReminderKind):boolean {
   const reason=reminderBlock();
   if(reason){setReminderStatus(reason);return false;}
@@ -561,9 +595,9 @@ function frame(time:number){
   requestAnimationFrame(frame);if(compactPanel || time-lastFrame<33 || document.hidden)return;lastFrame=time;
   ownState();const now=serverNow();
   for(const [id,reaction] of reactions)if(now>reaction.playAt+interactionDurations[reaction.kind])reactions.delete(id);
-  drawDuoMember(selfCtx,{...me,online:true},now,reactions.get(me.id),{keyProjection});
+  drawDuoMember(selfCtx,{...me,online:true},now,reactions.get(me.id),{keyProjection,rps:rpsFrame(rps,now,'mine')});
   const other=peer??{id:'waiting',name:'等待小伙伴',character:me.character==='一二'?'布布':'一二',online:false,acceptInteractions:false,state:freshState()};
-  peerCtx.globalAlpha=other.online?1:0.45;drawDuoMember(peerCtx,other,now,reactions.get(other.id),{keyProjection});peerCtx.globalAlpha=1;
+  peerCtx.globalAlpha=other.online?1:0.45;drawDuoMember(peerCtx,other,now,reactions.get(other.id),{keyProjection,rps:rpsFrame(rps,now,'other')});peerCtx.globalAlpha=1;
   el('self-name').textContent=`${me.name} · ${me.character}（你）`;
   el('peer-name').textContent=peer?`${peer.name} · ${peer.character}`:'等待小伙伴';
   const describe=(m:DuoMember)=>normalizePresence(m.state.mode)!=='work'?presenceLabels[normalizePresence(m.state.mode)]:reactions.get(m.id)?(now<reactions.get(m.id)!.playAt?'互动已排队':'互动中'):m.state.action?(previewActions.find(x=>x.id===m.state.action)?.label??'动作中'):labels[m.state.activity];

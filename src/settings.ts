@@ -1,4 +1,5 @@
 import './settings.css';
+import {mountAppearancePanel} from './appearancePanel';
 import './companionPanel';
 import {
   formatVersion,
@@ -14,6 +15,7 @@ import {
 import { defaultKeyboardLayout, isKeyboardLayout } from './keyboard';
 
 const form = document.querySelector<HTMLFormElement>('#settings')!;
+mountAppearancePanel(document.querySelector<HTMLElement>('#appearance-customization')!);
 const fields = document.querySelector<HTMLFieldSetElement>('#settings-fields')!;
 const status = document.querySelector<HTMLParagraphElement>('#settings-status')!;
 const appVersionLabel = document.querySelector<HTMLSpanElement>('#app-version')!;

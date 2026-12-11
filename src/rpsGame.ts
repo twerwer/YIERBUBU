@@ -1,4 +1,5 @@
 import './rpsGame.css';
+import { rpsResultDelayMs } from './rpsMotion';
 
 export const rpsChoices = {
   scissors: { icon: '✌️', label: '剪刀' },
@@ -66,18 +67,18 @@ export function createRpsPanel(root: HTMLElement, send: (command: RpsCommand) =>
       return;
     }
     const remaining = Math.max(0, Math.ceil((game.deadline - now) / 1000));
-    const time = game.phase === 'invite' || game.phase === 'pick' ? remaining + ' 秒' : game.phase === 'reveal' ? '下一回合马上开始' : '';
+    const windingUp = game.revealedAt !== undefined && now < game.revealedAt + rpsResultDelayMs;
+    const time = game.phase === 'invite' || game.phase === 'pick' ? remaining + ' 秒'
+      : game.phase === 'reveal' && !windingUp ? '下一回合马上开始' : '';
+    root.dataset.phase = game.phase;
     if (timer.textContent !== time) timer.textContent = time;
-    const next = JSON.stringify([game.id, game.round, game.phase, game.mine, game.peerReady]);
+    const next = JSON.stringify([game.id, game.round, game.phase, game.mine, game.peerReady, windingUp]);
     if (signature === next) return;
     signature = next;
     actions.replaceChildren();
     const { id } = game;
-    hand.hidden = !game.other || !game.mine;
-    if (game.mine && game.other) {
-      hand.textContent = rpsChoices[game.mine].icon + ' · ' + rpsChoices[game.other].icon;
-      hand.setAttribute('aria-label', '你出' + rpsChoices[game.mine].label + '，伙伴出' + rpsChoices[game.other].label);
-    }
+    hand.hidden = windingUp || !game.other || !game.mine;
+    if (game.mine && game.other && !windingUp) hand.textContent = '我：' + rpsChoices[game.mine].label + ' · 伙伴：' + rpsChoices[game.other].label;
     if (game.phase === 'invite') {
       info.textContent = game.incoming ? '伙伴邀请你玩一局' : '等待伙伴同意';
       if (game.incoming) {
@@ -91,6 +92,9 @@ export function createRpsPanel(root: HTMLElement, send: (command: RpsCommand) =>
         add(icon + ' ' + label, { op: 'pick', id, round: game.round, choice }, !!game.mine);
       }
       add('退出', { op: 'leave', id });
+    } else if (windingUp) {
+      info.textContent = '一起出拳…';
+      add('退出', { op: 'leave', id });
     } else {
       const verdict = game.winner === 'draw' ? '平局' : game.winner === 'me' ? '你赢了' : '伙伴赢了';
       info.textContent = game.score + ' : ' + game.peerScore + ' · ' + verdict;
@@ -100,10 +104,4 @@ export function createRpsPanel(root: HTMLElement, send: (command: RpsCommand) =>
   };
 }
 
-export function showRpsHand(node: HTMLElement, choice?: RpsChoice): void {
-  const hand = choice ? rpsChoices[choice] : undefined;
-  node.hidden = !hand;
-  if (!hand) return;
-  if (node.textContent !== hand.icon) node.textContent = hand.icon;
-  node.setAttribute('aria-label', hand.label);
-}
+

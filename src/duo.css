@@ -107,3 +107,6 @@ body.compact-panel .chat-panel .comparison-share,.chat-panel .comparison-share {
   .chat-bubble-head .chat-identity {gap:6px;}
   .chat-tools button {padding-inline:6px;}
 }
+.duo-reminder-host{position:fixed;z-index:30;top:12px;left:50%;transform:translateX(-50%);width:min(360px,calc(100% - 24px));pointer-events:none}
+.duo-reminder-host .pet-reminder{position:relative;inset:auto;max-height:none}
+.duo-reminder-host .pet-reminder-dots{position:relative;inset:auto;justify-content:flex-end}

@@ -1,6 +1,7 @@
 import './partner.css';
 import { showPetSpeech } from './petSpeech';
-import {showRpsHand,type RpsCommand} from './rpsGame';
+import type { RpsCommand } from './rpsGame';
+import { rpsFrame } from './rpsMotion';
 import {drawDuoMember} from './duoRenderer';
 import {preloadStickers} from './stickerPlayer';
 import {readLocal,writeLocal} from './companion';
@@ -18,7 +19,6 @@ const reminderTrigger = document.querySelector<HTMLButtonElement>('#open-reminde
 let shortcutStatus='',shortcutUntil=0;
 const gameTrigger=document.querySelector<HTMLButtonElement>('#partner-games')!;
 const gameList=document.querySelector<HTMLElement>('#partner-game-list')!;
-const gameHand=document.querySelector<HTMLElement>('#partner-rps-hand')!;
 function showGames(open:boolean){
   gameList.hidden=!open;
   gameTrigger.setAttribute('aria-expanded',String(open));
@@ -112,16 +112,13 @@ window.addEventListener('blur',()=>{tap=null;});
 function frame(time:number){
   requestAnimationFrame(frame);if(time-lastFrame<33 || document.hidden)return;lastFrame=time;
   const peer=view?.peer;
-  if(!peer){ctx.clearRect(0,0,canvas.width,canvas.height);label.textContent='等待配对';showPetSpeech(bubble);showRpsHand(gameHand);return;}
+  if(!peer){ctx.clearRect(0,0,canvas.width,canvas.height);label.textContent='等待配对';showPetSpeech(bubble);return;}
   const now=Date.now()+view!.serverOffset,online=peer.online && Date.now()-view!.at<8000;
   const message=view!.bubbles.find(x=>x.from===peer.id && x.expiresAt>now);
   ctx.globalAlpha=online?1:0.5;
-  const game=online?view?.rps:null;
-  const showHand=game?.revealedAt!==undefined && now-game.revealedAt<2500;
-  showRpsHand(gameHand,showHand?game?.other:undefined);
-  const reveal=showHand && game && game.revealedAt!==undefined
-    ? {id:game.id,target:peer.id,from:peer.id,kind:'wave' as const,playAt:game.revealedAt} : undefined;
-  drawDuoMember(ctx,{...peer,online},now,reveal??view!.reactions.find(x=>x.target===peer.id),{showThought:!message,keyProjection});ctx.globalAlpha=1;
+  drawDuoMember(ctx,{...peer,online},now,view!.reactions.find(x=>x.target===peer.id),{
+    showThought:!message,keyProjection,rps:rpsFrame(view?.rps,now,'other'),
+  });ctx.globalAlpha=1;
   const result=view?.reminderStatus;
   const caption=shortcutUntil>Date.now()?shortcutStatus:result && result.until>Date.now()?result.text
     : `${peer.name} · ${online?presenceLabels[normalizePresence(peer.state.mode)]:'离线'}`;

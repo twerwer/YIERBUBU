@@ -68,6 +68,27 @@ test('thinking rests a paw against the cheek and suppresses decorative gesture e
   assert.equal(pose.eyeSmile,0);
 });
 
+
+const rpsBundle = await build({ entryPoints: ['src/rpsMotion.ts'], bundle: true, write: false, platform: 'node', format: 'esm' });
+const {rpsPoseAt,rpsFrame,rpsLeadMs,rpsRevealMs,rpsMotionMs} =
+  await import(`data:text/javascript;base64,${Buffer.from(rpsBundle.outputFiles[0].text).toString('base64')}`);
+
+test('RPS shares the same closed-fist timing, then opens and returns to the same seat', () => {
+  const game={mine:'scissors',other:'paper',revealedAt:10000};
+  assert.equal(rpsFrame(game,10000+rpsLeadMs-1,'mine'),null);
+  const before=rpsFrame(game,10000+rpsLeadMs+rpsRevealMs-1,'mine');
+  assert.equal(before.open,0);
+  assert.deepEqual({...before,choice:'paper'},rpsFrame(game,10000+rpsLeadMs+rpsRevealMs-1,'other'));
+  assert.equal(rpsFrame(game,10000+rpsLeadMs+rpsRevealMs+125,'other').open,1);
+  const last=rpsPoseAt('paper',rpsMotionMs-1);
+  assert.ok(Math.abs(last.rightY-176)<0.005 && Math.abs(last.rightX-163)<0.005);
+  assert.equal(rpsPoseAt('paper',rpsMotionMs),null);
+  assert.equal(rpsFrame({...game,other:undefined},10000+rpsLeadMs+800,'other'),null);
+  for(let time=1;time<rpsMotionMs;time++){
+    const a=rpsPoseAt('paper',time-1),b=rpsPoseAt('paper',time);
+    for(const key of ['rightX','rightY','headDy','open'])assert.ok(Math.abs(a[key]-b[key])<0.5, key+' '+time);
+  }
+});
 test('dance keeps wrist motion small relative to the shared body sway', () => {
   for (let time = 500; time < 4200; time += 16) {
     const pose = gesturePoseAt('dance', time);

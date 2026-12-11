@@ -1,3 +1,4 @@
+import {getAppearance} from './appearance';
 type KeyColor = 'base' | 'primary' | 'secondary' | 'accent';
 type Hand = 'left' | 'right';
 export type Facing = 'left' | 'center' | 'right';
@@ -62,6 +63,17 @@ const palettes = {
     accent: { released: '#fff0ae', pressed: '#eacb79' },
   },
 };
+
+function keyboardPalette(character:keyof typeof palettes):(typeof palettes)[keyof typeof palettes] {
+  const base=palettes[character],theme=getAppearance().keyboardTheme;
+  if(theme==='original')return base;
+  const colors={
+    mint:{frame:'#9fc8b5',deck:'#e6f2e9',side:'#c4dccc',ink:'#365d4b',primary:{released:'#a5d7bd',pressed:'#7cb59a'},accent:{released:'#f5e4a6',pressed:'#d9c880'}},
+    lavender:{frame:'#b8a6cf',deck:'#f0e9f7',side:'#d3c5e3',ink:'#58416d',primary:{released:'#cbb5e4',pressed:'#a58ac1'},accent:{released:'#f4cbd9',pressed:'#dba4b8'}},
+    mocha:{frame:'#c09d81',deck:'#f2e8dc',side:'#d8c1aa',ink:'#624936',primary:{released:'#d7b497',pressed:'#ba9171'},accent:{released:'#e9d5ad',pressed:'#cfb987'}},
+  }[theme];
+  return {...base,...colors,base:{released:'#fffdf7',pressed:colors.side}};
+}
 
 const punctuationCodes: Record<string, string> = {
   '`': 'Backquote', '-': 'Minus', '=': 'Equal', '[': 'BracketLeft', ']': 'BracketRight',
@@ -528,7 +540,7 @@ export function createKeycapProjection(
   canvas.width = Math.ceil(width * resolution);
   canvas.height = Math.ceil(height * resolution);
   const ctx = canvas.getContext('2d')!;
-  const palette = palettes[character];
+  const palette = keyboardPalette(character);
   ctx.scale(resolution, resolution);
   ctx.translate(margin - projection.c * depth, margin);
   ctx.transform(projection.a, projection.b, projection.c, projection.d, 0, 0);
@@ -549,7 +561,7 @@ export function drawKeyboard(
   devicesFacePet: boolean, layout: KeyboardLayout = defaultKeyboardLayout,
 ): void {
   const { deckWidth, deckHeight, projection, positions } = layouts[layout];
-  const palette = palettes[character];
+  const palette = keyboardPalette(character);
   ctx.save();
   ctx.transform(projection.a, projection.b, projection.c, projection.d, projection.e, projection.f);
   ctx.lineJoin = 'round';

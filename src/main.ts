@@ -1,10 +1,12 @@
 import './style.css';
+import {mountAppearancePanel} from './appearancePanel';
 import './companionPanel';
 import { startCompanion } from './companionRuntime';
 import { createReminderCard } from './reminderCard';
 import { showPetSpeech } from './petSpeech';
 import { drawPresence } from './drawPresence';
-import { createRpsPanel, showRpsHand } from './rpsGame';
+import { createRpsPanel, type RpsGame } from './rpsGame';
+import { rpsFrame, rpsLeadMs, rpsMotionMs } from './rpsMotion';
 import type { DesktopPairRequest } from './duoTypes';
 import { isPartnerReminder, normalizePresence, presenceKey, presenceLabels, type Presence, type PartnerReminder } from './presence';
 import {
@@ -303,6 +305,8 @@ async function startBearScene(
   characters: HTMLFieldSetElement,
 ): Promise<void> {
   const header = characters.closest('header')!;
+  const appearancePreview=document.querySelector<HTMLElement>('#appearance-preview');
+  if(appearancePreview && !tauri)mountAppearancePanel(appearancePreview);
   const stage = canvas.closest<HTMLDivElement>('.scene-stage')!;
   const projectionControl = document.querySelector<HTMLInputElement>('#pet-key-projection')!;
   const layoutControl = document.querySelector<HTMLSelectElement>('#pet-keyboard-layout');
@@ -522,8 +526,12 @@ async function startBearScene(
   const rpsPanel = createRpsPanel(document.querySelector<HTMLElement>('#self-rps')!, rps => {
     writeLocal(duoKeys.request, {id:crypto.randomUUID(),at:Date.now(),rps} satisfies DesktopPairRequest);
   });
-  const rpsHand = document.querySelector<HTMLElement>('#self-rps-hand')!;
-  let lastRpsReveal = '';
+  let rpsGame: RpsGame | null | undefined;
+  let rpsClockOffset = 0;
+  function rpsInMotion(): boolean {
+    const revealAt = rpsGame?.revealedAt;
+    return presence === 'work' && revealAt !== undefined && Date.now() + rpsClockOffset < revealAt + rpsLeadMs + rpsMotionMs;
+  }
   const testReminders = new Map<ReminderKind, boolean>();
   let lastPartnerReminder = '';
   const reminders = createReminderCard(document.querySelector<HTMLElement>('#pet-reminders')!, (kind, later) => {
@@ -540,7 +548,11 @@ async function startBearScene(
       writeLocal(companionKeys.settings, { ...settings, waterAckAt: Date.now() });
       window.dispatchEvent(new Event('companion-settings'));
     }
-  }, render);
+  }, render, (id,response)=>{
+    const view=readLocal<DesktopPairView|null>(duoKeys.view,null);
+    if(!view?.peer?.online || Date.now()-view.at>8000)return false;
+    return writeLocal(duoKeys.request,{id:crypto.randomUUID(),at:Date.now(),reply:{id,response}} satisfies DesktopPairRequest);
+  });
   const pairedChat = newChatter(performance.now());
   let pairedChatExpires = 0;
   let chatterEnabled = true;
@@ -927,6 +939,12 @@ async function startBearScene(
       drawCharacterSwitch(ctx, now - characterSwitch.startedAt, character, characterSwitch.to, facing, workstation);
       return;
     }
+    const rpsPose = rpsFrame(rpsGame, Date.now() + rpsClockOffset, 'mine');
+    if (rpsPose) {
+      fishingFrameVisible = false;
+      headHitArea = drawBearScene(ctx, null, null, workstation, character, 'left', { x: 0, y: 0, amount: 0 }, null, undefined, 1, { kind: 'rps', pose: rpsPose });
+      return;
+    }
     if (cheekPinch.amount > 0) {
       fishingFrameVisible = false;
       headHitArea = drawCheekPinchFrame(ctx, workstation, character, cheekPinch);
@@ -1301,7 +1319,7 @@ async function startBearScene(
     const handsMoving = updateScene(seconds);
     const idleEntering = !isHidden() && activeIdle !== null
       && time - activeIdle.startedAt < idleEnterDuration(activeIdle.kind);
-    if (!isHidden() && (canvasProjections.length || mouseClickEffects.length || keysMoving || mouseButtonsMoving || handsMoving || sweat || idleExit || stickerExit || idleEntering || pendingSleep || characterSwitch || entranceStartedAt !== null)
+    if (!isHidden() && (canvasProjections.length || mouseClickEffects.length || keysMoving || mouseButtonsMoving || handsMoving || sweat || idleExit || stickerExit || idleEntering || pendingSleep || characterSwitch || rpsInMotion() || entranceStartedAt !== null)
       || (exitStartedAt !== null && performance.now() - exitStartedAt < exitMs)) {
       frameId = requestAnimationFrame(animate);
     }
@@ -1765,12 +1783,9 @@ async function startBearScene(
     const gameNow = wall + (pairView?.serverOffset ?? 0);
     const notice = pairView?.rpsNotice;
     rpsPanel(game, gameNow, notice && notice.until > wall ? notice.text : '');
-    const showingHand = game?.revealedAt !== undefined && gameNow - game.revealedAt < 2500;
-    showRpsHand(rpsHand, showingHand ? game?.mine : undefined);
-    if (showingHand && game && lastRpsReveal !== game.id + ':' + game.round && !isHidden()) {
-      lastRpsReveal = game.id + ':' + game.round;
-      if (!isManualInteractionActive() && !pairReaction && !headRubGesture && !cheekPinchGesture) triggerInteraction('wave');
-    }
+    rpsGame = game;
+    rpsClockOffset = pairView?.serverOffset ?? 0;
+    if (rpsInMotion()) scheduleMotion();
     const ownChat = pairView && wall - pairView.at < 8000
       ? pairView.bubbles.find(message => message.from === pairView.me.id && message.expiresAt > wall + pairView.serverOffset) : undefined;
     const hadChat = Boolean(pairedChat.text);
@@ -1787,13 +1802,14 @@ async function startBearScene(
     const lease = readLocal(duoKeys.lease, { until: 0 });
     if (lease.until < wall) { pendingPairReaction = null; return; }
     const nudge = readLocal<PartnerReminder | null>(duoKeys.partnerReminder, null);
+    if(!nudge && lastPartnerReminder)reminders.acknowledge(lastPartnerReminder);
     if (nudge && isPartnerReminder(nudge.kind) && nudge.id !== lastPartnerReminder && nudge.expiresAt > wall && !isHidden()
       && !document.fullscreenElement && entranceStartedAt === null && exitStartedAt === null) {
       lastPartnerReminder = nudge.id;
       if (!isManualInteractionActive() && !pairReaction && !headRubGesture && !cheekPinchGesture) {
         triggerInteraction(nudge.kind === 'water' ? 'water' : nudge.kind === 'meal' ? 'noodle' : 'stretch');
       }
-      status.textContent = reminders.showPartner(nudge.kind, nudge.name);
+      status.textContent = reminders.showPartner(nudge);
     }
     const command = presence === 'work' ? readLocal<(DuoInteraction & { at: number }) | null>(duoKeys.command, null) : null;
     if (command && command.id !== lastPairCommand && wall - command.at >= 0 && wall - command.at < 15_000
@@ -1950,6 +1966,7 @@ async function startBearScene(
   document.addEventListener('visibilitychange', syncVisibility);
   new ResizeObserver(resizeCanvas).observe(canvas);
   window.addEventListener('resize', resizeCanvas);
+  window.addEventListener('pet-appearance',()=>{clearKeyProjections();render();});
   redrawWhenExitLoads(render);
   preloadStickers();
   updateSceneLabel();

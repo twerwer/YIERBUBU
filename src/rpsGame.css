@@ -1,4 +1,4 @@
-[data-rps-ui][hidden], [data-rps-ui] [hidden], .rps-hand[hidden] { display: none !important; }
+[data-rps-ui][hidden], [data-rps-ui] [hidden] { display: none !important; }
 [data-rps-ui] {
   z-index: 4;
   color: #54332d;
@@ -33,13 +33,8 @@
 }
 .rps-actions button:disabled { opacity: .55; cursor: default; }
 .rps-actions button:focus-visible { outline: 2px solid #91435d; outline-offset: 1px; }
-.rps-hands { font-size: 17px; padding-top: 2px; }
-.rps-hand {
-  position: absolute; z-index: 3; top: 43%; left: 58%;
-  font-size: clamp(18px, 10vw, 42px); line-height: 1.25;
-  padding: 3px 7px; border-radius: 50%; background: #fff8df; border: 1px solid #e9c48d;
-  pointer-events: none; animation: rps-pop 240ms ease-out both;
+.rps-hands { font-size: 11px; padding-top: 2px; }
+.scene-stage > [data-rps-ui]:is([data-phase="reveal"],[data-phase="done"]) {
+  top: auto;
+  bottom: 4%;
 }
-.scene-stage > .rps-hand { left: auto; right: calc(min(114px, 43%) + 4%); }
-@keyframes rps-pop { from { transform: scale(.65) translateY(6px); opacity: .3; } }
-@media (prefers-reduced-motion: reduce) { .rps-hand { animation: none; } }

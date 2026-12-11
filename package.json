@@ -1,6 +1,6 @@
 {
   "name": "yierbubu",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,7 +14,8 @@
     "test:chatter": "node --test tests/chatter.test.mjs",
     "test:companion": "node --test tests/companion.test.mjs",
     "test:preview": "node --test tests/preview-playback.test.mjs",
-    "test": "npm run test:animations && npm run test:stickers && npm run test:idle && npm run test:life && npm run test:attention && npm run test:chatter && npm run test:companion && npm run test:preview && npm run test:pair",
+    "test:appearance": "node --test tests/appearance.test.mjs",
+    "test": "npm run test:animations && npm run test:stickers && npm run test:idle && npm run test:life && npm run test:attention && npm run test:chatter && npm run test:companion && npm run test:preview && npm run test:appearance && npm run test:pair",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "tauri:dev": "tauri dev",

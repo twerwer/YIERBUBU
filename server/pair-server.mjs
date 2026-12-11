@@ -34,6 +34,8 @@ const initialState = () => ({activity:'idle',action:null,startedAt:0,busyUntil:0
 
 export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClients=200,staticRoot,pairFile,updateRoot}={}) {
   const sessions=new Map(), rooms=new Set(), invites=new Map();
+  const pendingReminders=new Map();
+  const clearReminders=id=>{for(const [key,note] of pendingReminders)if(note.from===id || note.target===id)pendingReminders.delete(key);};
   const root=staticRoot?resolve(staticRoot):null;
   const storage=pairFile?resolve(pairFile):null;
   const underRoot=root && storage ? relative(root,storage) : null;
@@ -100,7 +102,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
     wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws));
   });
   const send=(s,data)=>{if(s?.ws?.readyState===WebSocket.OPEN)s.ws.send(JSON.stringify({...data,serverTime:Date.now()}));};
-  const member=s=>({id:s.id,name:s.name,character:s.character,online:!!s.ws,acceptInteractions:s.acceptInteractions,interactionVersion:s.interactionVersion,reminderVersion:s.reminderVersion,rpsVersion:s.rpsVersion,state:s.state,dailyInput:s.dailyInput});
+  const member=s=>({id:s.id,name:s.name,character:s.character,online:!!s.ws,acceptInteractions:s.acceptInteractions,interactionVersion:s.interactionVersion,reminderVersion:s.reminderVersion,reminderReplyVersion:s.reminderReplyVersion,rpsVersion:s.rpsVersion,state:s.state,dailyInput:s.dailyInput});
   const snapshot=room=>{
     if(!room)return;
     for(const s of room.members)send(s,{type:'room',code:room.code,pending:room.pending?member(room.pending):null,members:room.members.map(member)});
@@ -183,7 +185,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
     closeRps(r, '配对已解除');
     invites.delete(r.code);rooms.delete(r);
     if(r.pending){send(r.pending,{type:'unpaired',reason:'邀请已取消'});r.pending.waiting=null;}
-    for(const m of r.members){m.room=null;m.state=initialState();m.dailyInput=undefined;send(m,{type:'unpaired',reason:'配对已解除'});}
+    for(const m of r.members){clearReminders(m.id);m.room=null;m.state=initialState();m.dailyInput=undefined;send(m,{type:'unpaired',reason:'配对已解除'});}
   }
   wss.on('connection',ws=>{
     let session=null, count=0, bucket=Date.now();
@@ -204,9 +206,10 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
         if(typeof m.acceptInteractions==='boolean')session.acceptInteractions=m.acceptInteractions;
         session.interactionVersion=m.interactionVersion===2?2:1;
         session.reminderVersion=m.reminderVersion===1?1:undefined;
+        session.reminderReplyVersion=m.reminderReplyVersion===1?1:undefined;
         session.rpsVersion=m.rpsVersion===1?1:undefined;
         session.ws=ws;sessions.set(session.token,session);clearTimeout(helloTimer);
-        send(session,{type:'welcome',token:session.token,me:member(session),interactionVersion:2,dailyInputVersion:1,reminderVersion:1,rpsVersion:1,paired:confirmed(session)});snapshot(session.room);
+        send(session,{type:'welcome',token:session.token,me:member(session),interactionVersion:2,dailyInputVersion:1,reminderVersion:1,reminderReplyVersion:1,rpsVersion:1,paired:confirmed(session)});snapshot(session.room);
         if(session.waiting)send(session,{type:'waiting'});
         return;
       }
@@ -280,8 +283,22 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
         const now=Date.now();
         if(s.reminderAfter>now){error(s,'提醒发送太快，请等几秒');return;}
         s.reminderAfter=now+reminderCooldownMs;
-        send(target,{type:'reminder',id:randomBytes(12).toString('hex'),from:s.id,kind:m.kind,expiresAt:now+30_000});
-        send(s,{type:'reminderSent',kind:m.kind});
+        const id=randomBytes(12).toString('hex'),canReply=s.reminderReplyVersion===1 && target.reminderReplyVersion===1;
+        const expiresAt=now+(canReply?300_000:30_000);
+        for(const [key,note] of pendingReminders)if(note.target===target.id && note.kind===m.kind)pendingReminders.delete(key);
+        if(canReply)pendingReminders.set(id,{from:s.id,target:target.id,kind:m.kind,expiresAt});
+        send(target,{type:'reminder',id,from:s.id,kind:m.kind,expiresAt,canReply});
+        send(s,{type:'reminderSent',id,kind:m.kind,canReply});
+      } else if(m.type==='reminderReply') {
+        const note=pendingReminders.get(m.id),target=confirmed(s)?r.members.find(x=>x!==s):null;
+        if(!note || note.target!==s.id || note.from!==target?.id || note.expiresAt<=Date.now()){
+          error(s,'提醒已过期或已经回应');return;
+        }
+        if(!['done','later'].includes(m.response)){error(s,'不支持的回应');return;}
+        if(!target?.ws){error(s,'伙伴离线了，请稍后再回应');return;}
+        pendingReminders.delete(m.id);
+        const now=Date.now(),reply={type:'reminderReply',id:m.id,from:s.id,kind:note.kind,response:m.response,expiresAt:now+12_000,playAt:Math.max(now+200,s.state.busyUntil)};
+        for(const member of r.members)send(member,reply);
       } else if(m.type==='interact') {
         const target=r?.members.find(x=>x!==s);
         if(!target?.ws){error(s,'对方未在线');return;}
@@ -302,6 +319,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
     ws.on('close',()=>{
       clearTimeout(helloTimer);if(!session || session.ws!==ws)return;
       session.ws=null;session.disconnectedAt=Date.now();session.state=initialState();session.dailyInput=undefined;
+      clearReminders(session.id);
       closeRps(session.room, '伙伴暂时离线，小游戏已结束');
       if(session.waiting){const r=session.waiting;r.pending=null;session.waiting=null;snapshot(r);}
       snapshot(session.room);
@@ -309,6 +327,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
   });
   const timer=setInterval(()=>{
     const now=Date.now();
+    for(const [id,note] of pendingReminders)if(note.expiresAt<=now)pendingReminders.delete(id);
     for(const ws of wss.clients){if(!ws.alive){ws.terminate();continue;}ws.alive=false;ws.ping();}
     for(const [token,s] of sessions)if(!s.ws && !confirmed(s) && now-s.disconnectedAt>graceMs){leave(s);sessions.delete(token);}
     for(const r of rooms)if(r.members.length===1 && r.expires<now)leave(r.members[0]);

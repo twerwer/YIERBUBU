@@ -35,6 +35,48 @@ async function pair(a,b){
   a.send({type:'accept'});
   await Promise.all([a.wait(m=>m.type==='room'&&m.members.length===2),b.wait(m=>m.type==='room'&&m.members.length===2)]);
 }
+test('reminder replies are paired, single-use and carry server-authorized kind and sender',async t=>{
+  const server=createPairServer({port:0}),address=await server.listen(),url=`ws://127.0.0.1:${address.port}/pair`;
+  t.after(()=>server.close());
+  const options={reminderVersion:1,reminderReplyVersion:1};
+  const a=await client(url,options),b=await client(url,options),outsider=await client(url,options);
+  await pair(a,b);a.clear();b.clear();
+  b.send({type:'state',activity:'idle',action:'water',busyFor:4000});
+  await a.wait(m=>m.type==='room'&&m.members.some(x=>x.state.action==='water'));
+  a.send({type:'remind',kind:'water'});
+  const note=await b.wait(m=>m.type==='reminder');assert.equal(note.canReply,true);
+  assert.equal((await a.wait(m=>m.type==='reminderSent')).id,note.id);
+  outsider.send({type:'reminderReply',id:note.id,response:'done'});
+  assert.match((await outsider.wait(m=>m.type==='error')).message,/过期|回应/);
+  b.send({type:'reminderReply',id:note.id,response:'arbitrary'});
+  assert.match((await b.wait(m=>m.type==='error')).message,/不支持/);b.clear();
+  b.send({type:'reminderReply',id:note.id,response:'done',from:outsider.welcome.me.id,kind:'off'});
+  const receipt=await a.wait(m=>m.type==='reminderReply');
+  assert.equal(receipt.from,b.welcome.me.id);assert.equal(receipt.kind,'water');assert.equal(receipt.response,'done');
+  assert.ok(receipt.playAt-receipt.serverTime>3000,'feedback waits for the current motion');
+  assert.equal((await b.wait(m=>m.type==='reminderReply')).id,note.id);
+  b.clear();b.send({type:'reminderReply',id:note.id,response:'later'});
+  assert.match((await b.wait(m=>m.type==='error')).message,/过期|回应/);
+  b.send({type:'ping',sentAt:123456});await b.wait(m=>m.type==='pong'&&m.sentAt===123456);
+  assert.equal(a.messages.filter(m=>m.type==='reminderReply').length,1);
+  assert.equal(outsider.messages.some(m=>m.type==='reminderReply'),false);
+});
+
+test('reminder replies expire and older partners retain acknowledgement-only reminders',async t=>{
+  const server=createPairServer({port:0}),address=await server.listen(),url=`ws://127.0.0.1:${address.port}/pair`;
+  t.after(()=>server.close());
+  const a=await client(url,{reminderVersion:1,reminderReplyVersion:1}),b=await client(url,{reminderVersion:1,reminderReplyVersion:1});
+  await pair(a,b);a.send({type:'remind',kind:'meal'});const note=await b.wait(m=>m.type==='reminder');
+  const now=Date.now();t.mock.method(Date,'now',()=>now+300001);
+  b.send({type:'reminderReply',id:note.id,response:'later'});assert.match((await b.wait(m=>m.type==='error')).message,/过期/);
+  t.mock.restoreAll();
+  a.send({type:'leave'});await b.wait(m=>m.type==='unpaired');
+  const modern=await client(url,{reminderVersion:1,reminderReplyVersion:1}),legacy=await client(url,{reminderVersion:1});await pair(modern,legacy);
+  modern.send({type:'remind',kind:'off'});const old=await legacy.wait(m=>m.type==='reminder');
+  assert.equal(old.canReply,false);assert.ok(old.expiresAt-old.serverTime<=30000);
+  legacy.send({type:'reminderReply',id:old.id,response:'done'});assert.match((await legacy.wait(m=>m.type==='error')).message,/过期|回应/);
+});
+
 test('pairing requires host approval and rejects a third participant',async t=>{
   const {a,b,url}=await fixture(t);await pair(a,b);
   const c=await client(url);c.send({type:'join',code:a.messages.find(m=>m.type==='room').code});

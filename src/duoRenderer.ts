@@ -1,10 +1,12 @@
 import {drawBearScene,type Workstation,type PawMotion} from './bearScene';
+import {getAppearance} from './appearance';
 import {drawCheekPinchFrame} from './cheekPinch';
 import {mouseHomeFor} from './mouse';
 import {keyForCode,keyPoint} from './keyboard';
 import {lifePoseAt} from './lifeMotion';
 import {previewActions,renderPreview} from './previewRenderer';
 import {type DuoMember,type DuoInteraction,interactionDurations} from './duoTypes';
+import type {RpsPose} from './rpsMotion';
 import {drawPresence} from './drawPresence';
 import {normalizePresence} from './presence';
 import {typingTaps} from './pairTyping';
@@ -26,7 +28,7 @@ function drawDuoProjections(ctx:CanvasRenderingContext2D,member:DuoMember,now:nu
     clearDuoProjections(ctx);
     return;
   }
-  const owner=member.id+'|'+member.character;
+  const owner=member.id+'|'+member.character+'|'+getAppearance().keyboardTheme;
   let state=projectionsByCanvas.get(ctx);
   if(state?.owner!==owner){
     clearDuoProjections(ctx);
@@ -46,7 +48,7 @@ function drawDuoProjections(ctx:CanvasRenderingContext2D,member:DuoMember,now:nu
   ctx.restore();
 }
 
-export function drawDuoMember(ctx:CanvasRenderingContext2D,member:DuoMember,now:number,reaction?:DuoInteraction,options:{showThought?:boolean;keyProjection?:boolean}={}):void {
+export function drawDuoMember(ctx:CanvasRenderingContext2D,member:DuoMember,now:number,reaction?:DuoInteraction,options:{showThought?:boolean;keyProjection?:boolean;rps?:RpsPose|null}={}):void {
   const mode = normalizePresence(member.state.mode);
   if (member.online && mode !== 'work') {
     clearDuoProjections(ctx);
@@ -55,6 +57,14 @@ export function drawDuoMember(ctx:CanvasRenderingContext2D,member:DuoMember,now:
     drawPresence(ctx, mode, now - member.state.startedAt, member.character, {
       mouse: mouseHomeFor('87'), pressDepths: new Map(), devicesFacePet: false, keyboardLayout: '87',
     });
+    return;
+  }
+  if (member.online && options.rps) {
+    clearDuoProjections(ctx);
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.clearRect(0, 0, 600, 500);
+    drawBearScene(ctx, null, null, { mouse: mouseHomeFor('87'), pressDepths: new Map(), devicesFacePet: false, keyboardLayout: '87' },
+      member.character, 'left', { x: 0, y: 0, amount: 0 }, null, undefined, 1, { kind: 'rps', pose: options.rps });
     return;
   }
   const elapsed=reaction?now-reaction.playAt:-1;
