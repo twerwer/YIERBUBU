@@ -9,10 +9,10 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::desktop::{self, Desktop, UpdateMode};
 
-pub const GITCODE_MANIFEST_URL: &str =
-    "https://raw.gitcode.com/RedIce007/YIERBUBU/raw/main/updater/latest-gitcode.json";
+pub const ALIYUN_MANIFEST_URL: &str =
+    "http://101.201.237.12:9000/updates/latest-aliyun.json";
 pub const GITHUB_MANIFEST_URL: &str =
-    "https://github.com/RedIce007/YIERBUBU/releases/latest/download/latest.json";
+    "https://github.com/twerwer/YIERBUBU/releases/latest/download/latest.json";
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const AUTO_CHECK_DELAY: Duration = Duration::from_secs(3);
@@ -21,7 +21,7 @@ const CHECK_FAILED_MESSAGE: &str = "检查更新失败，请检查网络后重�
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum UpdateSource {
-    GitCode,
+    Aliyun,
     GitHub,
 }
 
@@ -138,11 +138,11 @@ async fn check_single_source(
 }
 
 async fn check_with_fallback(app: &AppHandle) -> Result<Option<(UpdateSource, Update)>, String> {
-    match check_single_source(app, UpdateSource::GitCode, GITCODE_MANIFEST_URL).await {
-        Ok(Some(update)) => Ok(Some((UpdateSource::GitCode, update))),
+    match check_single_source(app, UpdateSource::Aliyun, ALIYUN_MANIFEST_URL).await {
+        Ok(Some(update)) => Ok(Some((UpdateSource::Aliyun, update))),
         Ok(None) => Ok(None),
-        Err(gitcode_error) => {
-            eprintln!("{gitcode_error}; falling back to GitHub");
+        Err(aliyun_error) => {
+            eprintln!("{aliyun_error}; falling back to GitHub");
             match check_single_source(app, UpdateSource::GitHub, GITHUB_MANIFEST_URL).await {
                 Ok(Some(update)) => Ok(Some((UpdateSource::GitHub, update))),
                 Ok(None) => Ok(None),
@@ -428,8 +428,8 @@ async fn download_with_fallback(
 ) -> Result<(Update, Vec<u8>), String> {
     match download_update_bytes(app, &update).await {
         Ok(bytes) => Ok((update, bytes)),
-        Err(primary_error) if source == UpdateSource::GitCode => {
-            eprintln!("GitCode download failed ({primary_error}); falling back to GitHub");
+        Err(primary_error) if source == UpdateSource::Aliyun => {
+            eprintln!("Aliyun download failed ({primary_error}); falling back to GitHub");
             update_prompt_phase(app, UpdatePhase::Downloading, Some(0), Some(None), None);
             let Some(github_update) =
                 check_single_source(app, UpdateSource::GitHub, GITHUB_MANIFEST_URL).await?

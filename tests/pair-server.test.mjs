@@ -50,6 +50,23 @@ test('coarse state is sanitized and private key data never reaches partner',asyn
   const clean=(await b.wait(m=>m.type==='room')).members.find(x=>x.id===a.welcome.me.id).state;
   assert.equal(clean.activity,'idle');assert.equal(clean.action,null);assert.ok(clean.busyUntil-clean.startedAt<=15000);
 });
+test('typing counts batch presses without forwarding key values or trusting client timing',async t=>{
+  const {a,b}=await fixture(t);await pair(a,b);b.clear();
+  a.send({type:'state',activity:'typing',typingCount:3,typingAt:1,typingBurst:999,code:'KeyP',text:'secret'});
+  const first=await b.wait(m=>m.type==='room');
+  const state=first.members.find(x=>x.id===a.welcome.me.id).state;
+  assert.equal(state.typingCount,3);assert.equal(state.typingBurst,3);
+  assert.ok(Math.abs(state.typingAt-first.serverTime)<100);
+  assert.equal(JSON.stringify(first).includes('KeyP'),false);assert.equal(JSON.stringify(first).includes('secret'),false);
+  b.clear();a.send({type:'state',activity:'typing',typingCount:3});
+  const repeat=(await b.wait(m=>m.type==='room')).members.find(x=>x.id===a.welcome.me.id).state;
+  assert.equal(repeat.typingAt,state.typingAt);
+  b.clear();a.send({type:'state',activity:'typing',typingCount:1000});
+  assert.equal((await b.wait(m=>m.type==='room')).members.find(x=>x.id===a.welcome.me.id).state.typingBurst,6);
+  b.clear();a.send({type:'state',activity:'idle',typingCount:-1});
+  assert.equal((await b.wait(m=>m.type==='room')).members.find(x=>x.id===a.welcome.me.id).state.typingCount,undefined);
+});
+
 test('chat is echoed to both partners with authoritative sender and expires after 12 seconds',async t=>{
   const {a,b,url}=await fixture(t);await pair(a,b);const outsider=await client(url);
   a.send({type:'chat',from:b.welcome.me.id,text:'  你好呀\n<script>alert(1)</script>\u0000  '});

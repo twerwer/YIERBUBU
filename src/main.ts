@@ -439,6 +439,7 @@ async function startBearScene(
   let pendingPairReaction: DuoInteraction | null = null;
   let lastPairCommand = '';
   let pairTypingUntil = 0, pairMouseUntil = 0;
+  let pairTypingCount = 0, pairTypingAt = 0;
   const cheekPinch: CheekPinchMotion = { x: 0, y: 0, amount: 0, returning: false };
   let headHitArea: HeadHitArea | null = null;
   let headRubGesture: HeadRubGesture | null = null;
@@ -1286,6 +1287,8 @@ async function startBearScene(
   }
 
   function recordKeyPress(): void {
+    pairTypingCount++;
+    pairTypingAt = Date.now();
     pairTypingUntil = Date.now() + 900;
     const now = performance.now();
     if (now - lastKeyPressAt > rapidKeyGapMs) typingStartedAt = now;
@@ -1716,6 +1719,7 @@ async function startBearScene(
     const duration = activeIdle && isShortIdle(activeIdle.kind) ? shortIdleActions[activeIdle.kind].durationMs : activeIdle?.manual ? 7000 : 0;
     writeLocal(duoKeys.state, {
       at: wall, character, activity: inputEnabled && !isHidden() ? (wall < pairTypingUntil ? 'typing' : wall < pairMouseUntil ? 'mouse' : 'idle') : 'idle',
+      typingCount: pairTypingCount, typingAt: pairTypingAt,
       action: activeIdle?.kind ?? null, elapsed: activeIdle ? now - activeIdle.startedAt : 0,
       busyFor: activeIdle ? Math.max(0, duration - (now - activeIdle.startedAt)) + 500 : idleExit || stickerExit ? 1340 : 0,
     });

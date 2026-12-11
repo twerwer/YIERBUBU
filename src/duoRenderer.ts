@@ -5,6 +5,7 @@ import {keyForCode,keyPoint} from './keyboard';
 import {lifePoseAt} from './lifeMotion';
 import {previewActions,renderPreview} from './previewRenderer';
 import {type DuoMember,type DuoInteraction,interactionDurations} from './duoTypes';
+import {typingTaps} from './pairTyping';
 
 export function drawDuoMember(ctx:CanvasRenderingContext2D,member:DuoMember,now:number,reaction?:DuoInteraction,showThought=true):void {
   const elapsed=reaction?now-reaction.playAt:-1;
@@ -24,12 +25,16 @@ export function drawDuoMember(ctx:CanvasRenderingContext2D,member:DuoMember,now:
   }
   let left:PawMotion|null=null,right:PawMotion|null=null;
   if(member.online && !reacting && member.state.activity==='typing') {
-    const paw=(code:string,shift:number):PawMotion=>{
-      const key=keyForCode(code,'87')!;const depth=(Math.sin(now/85+shift)+1)/2;
-      depths.set(key,depth);
-      return {aim:keyPoint(key,depth,false,'87'),swing:1,pressDepth:depth};
-    };
-    left=paw('KeyF',0);right=paw('KeyJ',Math.PI);
+    // Older servers share only a coarse activity; retain a varied fallback for them.
+    const typing=member.state.typingCount===undefined
+      ? {typingCount:Math.floor(now/120),typingAt:Math.floor(now/120)*120,typingBurst:1}
+      : member.state;
+    for(const {code,depth} of typingTaps(member.id,typing,now)) {
+      const key=keyForCode(code,'87')!;
+      depths.set(key,Math.max(depths.get(key)??0,depth));
+      const paw={aim:keyPoint(key,depth,false,'87'),swing:1,pressDepth:depth};
+      if(key.normal.hand==='left')left=paw;else right=paw;
+    }
   } else if(member.online && !reacting && member.state.activity==='mouse') {
     left={aim:workstation.mouse,swing:1,pressDepth:(Math.sin(now/150)+1)/2,mouseGrip:1};
   }

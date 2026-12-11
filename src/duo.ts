@@ -22,6 +22,7 @@ let socket:WebSocket|null=null, stopped=true, retry:number|undefined, room=false
 let serverOffset=0, profileReady=false, localActivity:Activity='idle', activityUntil=0;
 let localAction:{id:string;startedAt:number}|null=null, desktopSource:DesktopDuoState|null=null;
 let lastState='',lastPublish=0,lastFrame=0,lastInteractionAt=0;
+let localTypingCount=0,localTypingAt=0;
 let pendingRoomAction:Record<string,unknown>|null=null;
 let interactionVersion=1;
 const compactPanel=!!tauri || new URLSearchParams(location.search).has('panel');
@@ -292,20 +293,20 @@ function ownState():void {
   desktopSource=desktop.checked?readLocal<DesktopDuoState|null>(duoKeys.state,null):null;
   if(desktopSource && wall-desktopSource.at>=0 && wall-desktopSource.at<2000){
     const source=desktopSource;
-    me.character=source.character;me.state={activity:share.checked?source.activity:'idle',action:source.action,startedAt:now-source.elapsed-(wall-source.at),busyUntil:now+Math.max(0,source.busyFor-(wall-source.at))};
+    me.character=source.character;me.state={activity:share.checked?source.activity:'idle',action:source.action,startedAt:now-source.elapsed-(wall-source.at),busyUntil:now+Math.max(0,source.busyFor-(wall-source.at)),...(share.checked?{typingCount:source.typingCount,typingAt:source.typingAt===undefined?undefined:source.typingAt+serverOffset}:{} )};
   }else{
     desktopSource=null;me.character=character.value==='布布'?'布布':'一二';
     const action=previewActions.find(x=>x.id===localAction?.id);
     const duration=action?action.coreMs+recoveryMs(action,me.character):0;
     if(localAction && now-localAction.startedAt>=duration)localAction=null;
-    me.state={activity:share.checked && wall<activityUntil?localActivity:'idle',action:localAction?.id??null,startedAt:localAction?.startedAt??0,busyUntil:localAction?localAction.startedAt+duration:now};
+    me.state={activity:share.checked && wall<activityUntil?localActivity:'idle',action:localAction?.id??null,startedAt:localAction?.startedAt??0,busyUntil:localAction?localAction.startedAt+duration:now,...(share.checked?{typingCount:localTypingCount,typingAt:localTypingAt+serverOffset}:{})};
   }
   me.name=nickname.value.trim()||'你';me.acceptInteractions=receive.checked;
 }
 function publish(force=false){
   ownState();if(!profileReady)return;
-  const state={activity:me.state.activity,action:me.state.action,elapsed:me.state.action?Math.max(0,serverNow()-me.state.startedAt):0,busyFor:Math.max(0,me.state.busyUntil-serverNow())};
-  const signature=JSON.stringify([me.character,state.activity,state.action,Math.round(me.state.startedAt/100)]);
+  const state={activity:me.state.activity,action:me.state.action,elapsed:me.state.action?Math.max(0,serverNow()-me.state.startedAt):0,busyFor:Math.max(0,me.state.busyUntil-serverNow()),typingCount:me.state.typingCount};
+  const signature=JSON.stringify([me.character,state.activity,state.action,Math.round(me.state.startedAt/100),state.typingCount]);
   if(force || signature!==lastState || Date.now()-lastPublish>=3000){
     if(desktopSource)send({type:'profile',name:nickname.value,character:me.character,acceptInteractions:receive.checked});
     send({type:'state',...state});lastState=signature;lastPublish=Date.now();
@@ -353,11 +354,11 @@ function interact(kind=select('interaction').value as InteractionKind):boolean {
 button('send').addEventListener('click',()=>interact());peerCanvas.addEventListener('click',()=>interact());
 peerCanvas.addEventListener('keydown',e=>{if(e.code==='Space'||e.code==='Enter'){e.preventDefault();interact();}});
 function activity(kind:Activity){localActivity=kind;activityUntil=Date.now()+(kind==='typing'?900:500);publish();}
-selfCanvas.addEventListener('keydown',e=>{if(!e.ctrlKey&&!e.metaKey&&!e.altKey){if(e.code==='Space')e.preventDefault();activity('typing');}});
+selfCanvas.addEventListener('keydown',e=>{if(!e.repeat){localTypingCount++;localTypingAt=Date.now();}if(!e.ctrlKey&&!e.metaKey&&!e.altKey){if(e.code==='Space')e.preventDefault();activity('typing');}});
 selfCanvas.addEventListener('pointerdown',()=>{selfCanvas.focus();activity('mouse');});
 selfCanvas.addEventListener('pointermove',()=>activity('mouse'));
 function updateChatCount(){el('chat-count').textContent=`${[...chatText.value.trim()].length} / 120`;refreshControls();}
-chatText.addEventListener('input',()=>{updateChatCount();activity('typing');});
+chatText.addEventListener('input',()=>{localTypingCount++;localTypingAt=Date.now();updateChatCount();activity('typing');});
 el<HTMLFormElement>('chat-form').addEventListener('submit',e=>{
   e.preventDefault();const text=chatText.value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g,'').trim();
   if(!profileReady || !peer?.online){status('配对且对方在线后才能发送聊天');return;}

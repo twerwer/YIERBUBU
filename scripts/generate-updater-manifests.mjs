@@ -21,6 +21,7 @@ function printUsage() {
   --notes-file <path>    从文件读取更新说明（优先于 --notes）
   --github-repo <o/r>    GitHub 仓库（默认 RedIce007/YIERBUBU）
   --gitcode-repo <o/r>   GitCode 仓库（默认 RedIce007/YIERBUBU）
+  --base-url <url>       阿里云更新目录的公网地址，额外生成 latest-aliyun.json
   --sync-repo            同时把 latest-gitcode.json 写入仓库 updater/latest-gitcode.json
   --allow-partial        允许仅包含部分平台产物（默认要求三端齐全）
   -h, --help             显示帮助
@@ -39,6 +40,7 @@ function parseArgs(argv) {
     gitcodeRepo: 'RedIce007/YIERBUBU',
     syncRepo: false,
     allowPartial: false,
+    baseUrl: '',
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -57,6 +59,9 @@ function parseArgs(argv) {
       }
       i += 1;
       switch (arg) {
+        case '--base-url':
+          args.baseUrl = value;
+          break;
         case '--dir':
           args.dir = value;
           break;
@@ -222,6 +227,15 @@ function main() {
   const gitcodeOut = path.join(outDir, 'latest-gitcode.json');
   fs.writeFileSync(githubOut, `${JSON.stringify(githubManifest, null, 2)}\n`, 'utf8');
   fs.writeFileSync(gitcodeOut, `${JSON.stringify(gitcodeManifest, null, 2)}\n`, 'utf8');
+  if (args.baseUrl) {
+    const base = new URL(args.baseUrl.endsWith('/') ? args.baseUrl : `${args.baseUrl}/`);
+    if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
+      throw new Error('--base-url 必须是没有凭据、查询参数或片段的 HTTP(S) 更新目录');
+    }
+    const manifest = buildManifest({version, notes, pubDate, pairs,
+      buildUrl: fileName => new URL(encodeURIComponent(fileName), base).href});
+    fs.writeFileSync(path.join(outDir, 'latest-aliyun.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  }
 
   console.log(`已生成 GitHub 清单:  ${githubOut}`);
   console.log(`已生成 GitCode 清单: ${gitcodeOut}`);

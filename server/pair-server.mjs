@@ -5,6 +5,7 @@ import {resolve,sep,extname,dirname,relative,isAbsolute} from 'node:path';
 import {stat} from 'node:fs/promises';
 import {createReadStream,readFileSync,mkdirSync,writeFileSync,renameSync} from 'node:fs';
 import {WebSocket, WebSocketServer} from 'ws';
+import {serveUpdate} from './update-files.mjs';
 
 const actions = new Set(['wave','heart','dance','yawn','water','tea','boba','noodle','drumstick','stretch','whistle','makeup','nosePick','phone','sleep','fishing',
   'stickerYierZuozhe','stickerYierFadai','stickerYierKaodian','stickerYierXingli','stickerYierBixin','stickerYierDadianna',
@@ -17,7 +18,7 @@ const graceMs=120_000, inviteMs=600_000;
 const cleanName = name => typeof name === 'string' ? name.trim().slice(0,20) || '小伙伴' : '小伙伴';
 const initialState = () => ({activity:'idle',action:null,startedAt:0,busyUntil:0});
 
-export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClients=200,staticRoot,pairFile}={}) {
+export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClients=200,staticRoot,pairFile,updateRoot}={}) {
   const sessions=new Map(), rooms=new Set(), invites=new Map();
   const root=staticRoot?resolve(staticRoot):null;
   const storage=pairFile?resolve(pairFile):null;
@@ -62,6 +63,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
     res.setHeader('X-Content-Type-Options','nosniff');
     if(!['GET','HEAD'].includes(req.method)) {res.writeHead(405,{'Allow':'GET, HEAD'});res.end();return;}
     if(req.url==='/health') {res.writeHead(200,{'Content-Type':'application/json'});res.end(req.method==='HEAD'?undefined:JSON.stringify({ok:true}));return;}
+    if(await serveUpdate(req,res,updateRoot))return;
     if(root)try {
       const pathname=decodeURIComponent(new URL(req.url,'http://localhost').pathname);
       const file=resolve(root,pathname==='/'?'duo.html':`.${pathname}`);
@@ -149,7 +151,15 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
         s.name=cleanName(m.name);s.character=m.character==='布布'?'布布':'一二';s.acceptInteractions=m.acceptInteractions!==false;snapshot(r);
       } else if(m.type==='state') {
         const now=Date.now();
+        const previous=s.state;
         s.state={activity:['typing','mouse'].includes(m.activity)?m.activity:'idle',action:actions.has(m.action)?m.action:null,startedAt:now-Math.min(60_000,Math.max(0,Number(m.elapsed)||0)),busyUntil:now+Math.min(15_000,Math.max(0,Number(m.busyFor)||0))};
+        if(Number.isSafeInteger(m.typingCount) && m.typingCount>=0) {
+          const changed=m.typingCount!==previous.typingCount;
+          const delta=m.typingCount-(previous.typingCount??0);
+          s.state.typingCount=m.typingCount;
+          s.state.typingAt=changed?now:previous.typingAt??now;
+          s.state.typingBurst=changed?(delta>0?Math.min(6,delta):m.typingCount>0?1:0):previous.typingBurst??0;
+        }
         snapshot(r);
       } else if(m.type==='chat') {
         const target=r?.members.find(x=>x!==s);
@@ -197,6 +207,6 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
 }
 
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
-  const server=createPairServer({host:process.env.PAIR_HOST||'127.0.0.1',port:Number(process.env.PAIR_PORT||1431),origins:(process.env.PAIR_ORIGINS||'').split(',').filter(Boolean),staticRoot:process.env.PAIR_STATIC_ROOT,pairFile:process.env.PAIR_DATA_FILE||'pair-data/pairs.json'});
+  const server=createPairServer({host:process.env.PAIR_HOST||'127.0.0.1',port:Number(process.env.PAIR_PORT||1431),origins:(process.env.PAIR_ORIGINS||'').split(',').filter(Boolean),staticRoot:process.env.PAIR_STATIC_ROOT,pairFile:process.env.PAIR_DATA_FILE||'pair-data/pairs.json',updateRoot:process.env.PAIR_UPDATE_ROOT});
   const address=await server.listen();console.log(`双人服务已启动：http://${address.address}:${address.port}/health，WebSocket 路径 /pair`);
 }

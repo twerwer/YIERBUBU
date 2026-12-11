@@ -1,5 +1,17 @@
 # 双人陪伴服务
 
+## 0.2.4 随机按键同步与阿里云更新
+
+双人同步会传递敲键计数和服务端时间，由接收端为伙伴选择随机字母键帽，按短促按压动画播放。不会传递实际键码、键位或输入文字；连续按键批量处理，单次最多播放六次，重复状态不会重播。关闭「同步活跃状态」后不发送敲键计数。旧客户端与服务仍可使用原来的粗粒度状态同步。
+
+`PAIR_UPDATE_ROOT=/opt/yierbubu/updates` 开启独立的 `/updates/` 下载目录，升级网页不会删除安装包。仅提供更新清单、安装包、签名和校验文件，不提供目录列表或私钥文件。客户端优先读取 `http://101.201.237.12:9000/updates/latest-aliyun.json`。当前服务器只有 HTTP，客户端固定公钥校验安装包及其签名版本；更新说明等清单文本不具有传输保密性。绑定 HTTPS 后应删除客户端的 `dangerousInsecureTransportProtocol` 配置。
+
+旧安装包的公钥为空，首次需要手动安装此版；之后在「设置 → 更新模式」选择自动更新，即可启动检查并在确认后下载安装。Windows 使用签名 NSIS 包，Mac 使用同时包含 Intel 与 Apple Silicon 的 `.app.tar.gz`。签名私钥仅保存在构建机器的用户目录，不上传服务器或提交仓库。
+
+验证：`npm run test:pair`；公网双客户端：`node scripts/verify-pair-typing.mjs`；公网全部安装包签名：`node scripts/verify-online-update.mjs`。
+
+生成清单：`node scripts/generate-updater-manifests.mjs --dir <签名产物目录> --base-url http://101.201.237.12:9000/updates/ --allow-partial`。先上传安装包及签名，再原子替换 `latest-aliyun.json`，确保客户端不会读到尚未上传的文件。Mac CI 输出 Universal DMG 与应用压缩包，在本地使用同一私钥执行 `npx tauri signer sign -f <私钥路径> -p '' --app-version <版本号> <应用压缩包>` 后加入清单。
+
 双方首次同意配对后，服务保存配对关系，客户端保存在本机的连接身份与偏好。重开桌宠会后台重连，双方上线即恢复配对。服务重启也会恢复已确认的配对；主动点「离开／解除配对」才会取消。「暂停连接」只断开本次连接，不解除配对。未连接服务时仍可单机使用。
 
 ## 本机测试
