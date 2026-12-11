@@ -37,14 +37,14 @@ jobs:
         run: |
           binary=src-tauri/target/universal-apple-darwin/release/bundle/macos/YIERBUBU.app/Contents/MacOS/yierbubu
           lipo "$binary" -verify_arch arm64 x86_64
-      - name: Bundle DMG
-        run: npx tauri bundle --bundles dmg --target universal-apple-darwin || npx tauri bundle --bundles dmg --target universal-apple-darwin
       - name: Archive universal app for updater signing
         shell: bash
         run: |
           version=$(node -p "require('./package.json').version")
           cd src-tauri/target/universal-apple-darwin/release/bundle/macos
           COPYFILE_DISABLE=1 tar -czf "YIERBUBU_${version}_universal.app.tar.gz" YIERBUBU.app
+      - name: Bundle DMG
+        run: npx tauri bundle --bundles dmg --target universal-apple-darwin || npx tauri bundle --bundles dmg --target universal-apple-darwin
       - name: Checksum
         run: |
           cd src-tauri/target/universal-apple-darwin/release/bundle/dmg
