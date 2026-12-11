@@ -1,11 +1,13 @@
 import './duo.css';
+import {createRpsPanel,type RpsCommand,type RpsGame} from './rpsGame';
 import {drawDuoMember} from './duoRenderer';
 import {previewActions,recoveryMs} from './previewRenderer';
 import {preloadStickers} from './stickerPlayer';
 import {tauri,type PetPreferences,type PetSettings} from './desktopApi';
 import {localDay,readLocal,writeLocal} from './companion';
 import {todayInput} from './dailyInput';
-import {duoKeys,interactionDurations,legacyInteractions,partnerActions,type Activity,type DuoMember,type DuoInteraction,type InteractionKind,type DesktopDuoState,type DesktopPairView} from './duoTypes';
+import {duoKeys,interactionDurations,legacyInteractions,partnerActions,type Activity,type DuoMember,type DuoInteraction,type InteractionKind,type DesktopDuoState,type DesktopPairView,type DesktopPairRequest} from './duoTypes';
+import {isPartnerReminder,normalizePresence,partnerReminderLabels,presenceLabels,type PartnerReminder,type PartnerReminderKind} from './presence';
 import {appendChat,chatThread,loadChatHistory,saveChatHistory,loadUnread,saveUnread,receiveUnread} from './pairChat';
 
 const el=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
@@ -27,6 +29,11 @@ let lastState='',lastPublish=0,lastFrame=0,lastInteractionAt=0;
 let localTypingCount=0,localTypingAt=0;
 let pendingRoomAction:Record<string,unknown>|null=null;
 let interactionVersion=1,dailyInputSupported=false,lastDaily='',keyProjection=false;
+let reminderSupported=false,lastReminderAt=0;
+let reminderStatus:{text:string;until:number}|undefined;
+let rpsSupported=false, rps:RpsGame|null=null;
+let rpsNotice:{text:string;until:number}|undefined;
+const chatRps=createRpsPanel(el('chat-rps'),actOnRps);
 const dailySyncMs=10_000;
 const compactPanel=!!tauri || new URLSearchParams(location.search).has('panel');
 function showPanel(mode:'room'|'chat',resize=false){
@@ -41,7 +48,7 @@ let partnerVisible=false,partnerWindowPending=false,lastDesktopRequest='',partne
 function syncDesktopPair(){
   if(!tauri)return;
   const visible=room && !!peer;
-  writeLocal(duoKeys.view,{at:Date.now(),me:{...me,dailyInput:undefined},peer:visible && peer?{...peer,dailyInput:undefined}:null,serverOffset,reactions:[...reactions.values()],bubbles:[...chatBubbles].map(([from,message])=>({from,...message})),unread:currentUnread()} satisfies DesktopPairView);
+  writeLocal(duoKeys.view,{at:Date.now(),me:{...me,dailyInput:undefined},peer:visible && peer?{...peer,dailyInput:undefined}:null,serverOffset,reactions:[...reactions.values()],bubbles:[...chatBubbles].map(([from,message])=>({from,...message})),unread:currentUnread(),reminderSupported,reminderStatus,rps,rpsSupported,rpsNotice} satisfies DesktopPairView);
   if(visible!==partnerVisible && !partnerWindowPending && Date.now()>=partnerRetryAt){
     partnerWindowPending=true;
     void tauri.core.invoke('set_partner_visible',{visible}).then(()=>{partnerVisible=visible;}).catch(()=>{
@@ -49,11 +56,13 @@ function syncDesktopPair(){
       status('请重启更新后的开发程序，以显示桌面伙伴');
     }).finally(()=>{partnerWindowPending=false;});
   }
-  const request=readLocal<{id:string;kind:InteractionKind;at:number}|null>(duoKeys.request,null);
+  const request=readLocal<DesktopPairRequest|null>(duoKeys.request,null);
   if(request && request.id!==lastDesktopRequest){
     lastDesktopRequest=request.id;
-    if(Date.now()-request.at>=0 && Date.now()-request.at<2000 && Object.hasOwn(interactionDurations,request.kind)){
-      interact(request.kind);
+    if(Date.now()-request.at>=0 && Date.now()-request.at<2000){
+      if('rps' in request) actOnRps(request.rps);
+      else if('reminder' in request && isPartnerReminder(request.reminder)) remindPartner(request.reminder);
+      else if('kind' in request && Object.hasOwn(interactionDurations,request.kind)) interact(request.kind);
     }
   }
 }
@@ -195,6 +204,28 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape' && document.body.dat
   else if(!comparison.hidden){setComparisonOpen(false);button('chat-today').focus();}
   else closeChat();
 }});
+const gameTitle = document.createElement('h3');
+gameTitle.textContent = '小游戏';
+const gameLaunch = document.createElement('button');
+gameLaunch.id = 'launch-rps';
+gameLaunch.type = 'button';
+gameLaunch.textContent = '剪刀石头布';
+gameLaunch.addEventListener('click', () => {
+  if(actOnRps({op:'invite'}))setActionsOpen(false);
+});
+actionList.append(gameTitle,gameLaunch);
+const reminderButtons = new Map<PartnerReminderKind,HTMLButtonElement>();
+const reminderTitle = document.createElement('h3');
+reminderTitle.textContent = '提醒伙伴';
+const reminderRow = document.createElement('div');
+reminderRow.className='chat-action-grid';
+for(const kind of Object.keys(partnerReminderLabels) as PartnerReminderKind[]){
+  const control=document.createElement('button');
+  control.type='button';control.textContent='提醒'+partnerReminderLabels[kind];
+  control.addEventListener('click',()=>{if(remindPartner(kind)){setActionsOpen(false);chatText.focus();}});
+  reminderButtons.set(kind,control);reminderRow.append(control);
+}
+actionList.append(reminderTitle,reminderRow);
 const actionButtons=new Map<InteractionKind,HTMLButtonElement>();
 for(const group of new Set(Object.values(partnerActions).map(action=>action.group))){
   const title=document.createElement('h3');title.textContent=group;actionList.append(title);
@@ -246,7 +277,13 @@ function refreshControls(){
   button('leave').disabled=!connected || (!room && !waiting);
   button('send').disabled=!connected || !peer?.online || !peer.acceptInteractions || serverNow()<lastInteractionAt;
   button('chat-send').disabled=!connected || !peer?.online || serverNow()<chatAfter || !!pendingChat || !chatText.value.trim() || [...chatText.value.trim()].length>120;
-  const peerStatus=peer?(peer.online?'在线':'暂时离线'):'尚未配对';
+  const peerMode=normalizePresence(peer?.state.mode);
+  button('send').disabled ||= peerMode!=='work';
+  const gameReason=rpsBlock();
+  gameLaunch.disabled=!!gameReason;gameLaunch.title=gameReason;
+  const reason=reminderBlock();
+  for(const control of reminderButtons.values()){control.disabled=!!reason;control.title=reason;}
+  const peerStatus=peer?(peer.online?'在线 · '+presenceLabels[peerMode]:'暂时离线'):'尚未配对';
   const displayName=peer?.name||'双人陪伴';
   if(el('chat-peer-name').textContent!==displayName)el('chat-peer-name').textContent=displayName;
   el('chat-peer-status').classList.toggle('is-online',!!peer?.online);
@@ -262,7 +299,9 @@ function refreshControls(){
   if(el('chat-peer-status').textContent!==peerStatus)el('chat-peer-status').textContent=peerStatus;
 }
 function resetRoom(reason='未配对'){
-  room=false;waiting=false;peer=null;reactions.clear();lastInteractionAt=0;lastDaily='';
+  room=false;waiting=false;peer=null;reactions.clear();lastInteractionAt=0;lastDaily='';reminderStatus=undefined;
+  rps=null;rpsNotice=undefined;chatRps(null,0);
+  if(tauri)writeLocal(duoKeys.partnerReminder,null);
   clearChat();
   el('invitation').hidden=true;input('room-code').value='';
   el('pair-status').textContent=reason;el('request').hidden=true;refreshControls();renderHistory();refreshUnread();renderComparison();
@@ -280,7 +319,7 @@ function connect(){
   el('connection-status').textContent='正在连接…';
   ws.addEventListener('open',()=>{
     if(socket!==ws || stopped)return;
-    send({type:'hello',interactionVersion:2,token:identity?.token,name:nickname.value,character:character.value,acceptInteractions:receive.checked});
+    send({type:'hello',interactionVersion:2,reminderVersion:1,rpsVersion:1,token:identity?.token,name:nickname.value,character:character.value,acceptInteractions:receive.checked});
   });
   ws.addEventListener('message',e=>{
     if(socket!==ws)return;
@@ -288,7 +327,7 @@ function connect(){
     if(typeof m.serverTime==='number')serverOffset=m.serverTime-Date.now();
     if(m.type==='pong' && typeof m.sentAt==='number')serverOffset=m.serverTime-(m.sentAt+Date.now())/2;
     if(m.type==='welcome'){
-      resetRoom();me=m.me;interactionVersion=m.interactionVersion===2?2:1;profileReady=true;dailyInputSupported=m.dailyInputVersion===1;
+      resetRoom();me=m.me;interactionVersion=m.interactionVersion===2?2:1;profileReady=true;dailyInputSupported=m.dailyInputVersion===1;reminderSupported=m.reminderVersion===1;rpsSupported=m.rpsVersion===1;lastReminderAt=0;
       connectionIdentity={endpoint:url.href,token:m.token};
       try{sessionStorage.setItem(sessionKey,JSON.stringify(connectionIdentity));}catch{/* In-memory reconnect still works. */}
       if(m.paired===false && identity && remembered(url.href)?.token===identity.token){
@@ -335,6 +374,26 @@ function connect(){
         if(pendingChat && pendingChat.text===m.text){if(chatText.value===pendingChat.draft){chatText.value='';updateChatCount();}pendingChat=null;}
         status('已发送，消息显示在你的人物气泡上');
       }else status('小伙伴发来了一句话');
+    } else if(m.type==='rps'){
+      if(typeof m.id!=='string' || !['invite','pick','reveal','done'].includes(m.phase))return;
+      rps=m as RpsGame;rpsNotice=undefined;
+      if(m.phase==='invite')status(m.incoming?'伙伴邀请你玩剪刀石头布':'已邀请伙伴玩剪刀石头布');
+      if(!tauri)chatRps(rps,serverNow());
+      else syncDesktopPair();
+    } else if(m.type==='rpsClosed'){
+      if(rps?.id===m.id){rps=null;chatRps(null,0);if(m.reason){status(m.reason);rpsNotice={text:m.reason,until:Date.now()+4000};}syncDesktopPair();}
+    } else if(m.type==='reminder'){
+      if(!peer || m.from!==peer.id || !isPartnerReminder(m.kind) || typeof m.id!=='string' || !Number.isFinite(m.expiresAt))return;
+      const message:PartnerReminder={id:m.id,kind:m.kind,name:peer.name,expiresAt:m.expiresAt-serverOffset};
+      if(desktop.checked)writeLocal(duoKeys.partnerReminder,message);
+      else {
+        chatBubbles.set(peer.id,{text:peer.name+'提醒你'+partnerReminderLabels[message.kind],expiresAt:m.expiresAt});
+        updateBubbles();
+      }
+      status(peer.name+'提醒你'+partnerReminderLabels[message.kind]);
+    } else if(m.type==='reminderSent'){
+      const kind:unknown=m.kind;
+      if(isPartnerReminder(kind))setReminderStatus('已提醒伙伴'+partnerReminderLabels[kind]);
     } else if(m.type==='interaction'){
       if(!Object.hasOwn(interactionDurations,m.kind) || ![me.id,peer?.id].includes(m.target))return;
       reactions.set(m.target,m);
@@ -347,6 +406,7 @@ function connect(){
   ws.addEventListener('error',()=>{el('connection-status').textContent='连接失败，请检查服务地址和服务是否启动';});
   ws.addEventListener('close',e=>{
     if(socket!==ws)return;
+    rps=null;chatRps(null,0);
     profileReady=false;me.online=false;if(peer)peer.online=false;reactions.clear();clearChat();renderComparison();
     if(e.code===1008 && e.reason!=='session already connected'){
       stopped=true;el('connection-status').textContent='连接被拒绝，请重新连接';
@@ -371,7 +431,10 @@ function ownState():void {
   desktopSource=desktop.checked?readLocal<DesktopDuoState|null>(duoKeys.state,null):null;
   if(desktopSource && wall-desktopSource.at>=0 && wall-desktopSource.at<2000){
     const source=desktopSource;
-    me.character=source.character;me.state={activity:share.checked?source.activity:'idle',action:source.action,startedAt:now-source.elapsed-(wall-source.at),busyUntil:now+Math.max(0,source.busyFor-(wall-source.at)),...(share.checked?{typingCount:source.typingCount,typingAt:source.typingAt===undefined?undefined:source.typingAt+serverOffset}:{} )};
+    const mode=normalizePresence(source.mode);
+    me.character=source.character;me.state=mode!=='work'
+      ? {mode,activity:'idle',action:null,startedAt:now-(source.modeElapsed??0)-(wall-source.at),busyUntil:0}
+      : {activity:share.checked?source.activity:'idle',action:source.action,startedAt:now-source.elapsed-(wall-source.at),busyUntil:now+Math.max(0,source.busyFor-(wall-source.at)),...(share.checked?{typingCount:source.typingCount,typingAt:source.typingAt===undefined?undefined:source.typingAt+serverOffset}:{} )};
   }else{
     desktopSource=null;me.character=character.value==='布布'?'布布':'一二';
     const action=previewActions.find(x=>x.id===localAction?.id);
@@ -383,8 +446,8 @@ function ownState():void {
 }
 function publish(force=false){
   ownState();if(!profileReady)return;
-  const state={activity:me.state.activity,action:me.state.action,elapsed:me.state.action?Math.max(0,serverNow()-me.state.startedAt):0,busyFor:Math.max(0,me.state.busyUntil-serverNow()),typingCount:me.state.typingCount};
-  const signature=JSON.stringify([me.character,state.activity,state.action,Math.round(me.state.startedAt/100),state.typingCount]);
+  const state={mode:me.state.mode,activity:me.state.activity,action:me.state.action,elapsed:me.state.action?Math.max(0,serverNow()-me.state.startedAt):0,busyFor:Math.max(0,me.state.busyUntil-serverNow()),typingCount:me.state.typingCount};
+  const signature=JSON.stringify([me.character,state.mode,state.activity,state.action,Math.round(me.state.startedAt/100),state.typingCount]);
   if(force || signature!==lastState || Date.now()-lastPublish>=3000){
     if(desktopSource)send({type:'profile',name:nickname.value,character:me.character,acceptInteractions:receive.checked});
     send({type:'state',...state});lastState=signature;lastPublish=Date.now();
@@ -428,6 +491,38 @@ button('play').addEventListener('click',()=>{
   if(desktop.checked){status('请取消“同步本机桌宠主窗口”后测试，或在桌宠主窗口选择动作');return;}
   localAction=select('action').value?{id:select('action').value,startedAt:serverNow()}:null;publish(true);
 });
+function rpsBlock():string {
+  if(!profileReady || !peer?.online)return '伙伴尚未在线';
+  if(!rpsSupported || peer.rpsVersion!==1)return '双方和配对服务更新后可玩';
+  if(!peer.acceptInteractions)return '伙伴开启了免打扰';
+  if(rps && rps.phase!=='done')return '已有一局在进行';
+  return '';
+}
+function actOnRps(command:RpsCommand):boolean {
+  if(command.op==='invite'){
+    const reason=rpsBlock();
+    if(reason){status(reason);return false;}
+  } else if(command.id!==rps?.id) return false;
+  send({type:'game',game:'rps',...command});
+  return true;
+}
+function reminderBlock():string {
+  if(!profileReady || !peer?.online)return '伙伴尚未在线';
+  if(!reminderSupported || peer.reminderVersion!==1)return '双方和配对服务更新后可用';
+  if(!peer.acceptInteractions)return '伙伴开启了免打扰';
+  if(Date.now()<lastReminderAt)return '刚提醒过，请稍等几秒';
+  return '';
+}
+function setReminderStatus(text:string){
+  status(text);reminderStatus={text,until:Date.now()+4000};
+}
+function remindPartner(kind:PartnerReminderKind):boolean {
+  const reason=reminderBlock();
+  if(reason){setReminderStatus(reason);return false;}
+  lastReminderAt=Date.now()+5000;
+  send({type:'remind',kind});refreshControls();
+  return true;
+}
 function interact(kind=select('interaction').value as InteractionKind):boolean {
   if(button('send').disabled || actionButtons.get(kind)?.disabled){status(peer?.online?'暂时无法互动，请检查动作冷却、对方角色或免打扰设置':'对方尚未在线');return false;}
   send({type:'interact',kind});
@@ -457,6 +552,7 @@ window.addEventListener('pagehide',()=>{stopped=true;clearTimeout(retry);socket?
 window.setInterval(()=>{
   if(desktop.checked)writeLocal(duoKeys.lease,{until:Date.now()+2000});
   publish();refreshControls();updateBubbles();syncDesktopPair();
+  if(!tauri)chatRps(rps,serverNow());
 },250);
 window.setInterval(()=>{send({type:'ping',sentAt:Date.now()});publishDaily();},dailySyncMs);
 window.setInterval(renderComparison,1000);
@@ -470,7 +566,7 @@ function frame(time:number){
   peerCtx.globalAlpha=other.online?1:0.45;drawDuoMember(peerCtx,other,now,reactions.get(other.id),{keyProjection});peerCtx.globalAlpha=1;
   el('self-name').textContent=`${me.name} · ${me.character}（你）`;
   el('peer-name').textContent=peer?`${peer.name} · ${peer.character}`:'等待小伙伴';
-  const describe=(m:DuoMember)=>reactions.get(m.id)?(now<reactions.get(m.id)!.playAt?'互动已排队':'互动中'):m.state.action?(previewActions.find(x=>x.id===m.state.action)?.label??'动作中'):labels[m.state.activity];
+  const describe=(m:DuoMember)=>normalizePresence(m.state.mode)!=='work'?presenceLabels[normalizePresence(m.state.mode)]:reactions.get(m.id)?(now<reactions.get(m.id)!.playAt?'互动已排队':'互动中'):m.state.action?(previewActions.find(x=>x.id===m.state.action)?.label??'动作中'):labels[m.state.activity];
   el('self-state').textContent=describe(me);
   el('peer-state').textContent=peer?(peer.online?describe(peer):'离线'):'未配对';
 }

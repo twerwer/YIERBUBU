@@ -1,6 +1,12 @@
 import './style.css';
 import './companionPanel';
 import { startCompanion } from './companionRuntime';
+import { createReminderCard } from './reminderCard';
+import { showPetSpeech } from './petSpeech';
+import { drawPresence } from './drawPresence';
+import { createRpsPanel, showRpsHand } from './rpsGame';
+import type { DesktopPairRequest } from './duoTypes';
+import { isPartnerReminder, normalizePresence, presenceKey, presenceLabels, type Presence, type PartnerReminder } from './presence';
 import {
   defaultKeyboardLayout, isKeyboardLayout, isMainTypingKey, keyAtPoint, keyForCode, keyHand, keyPoint, keyPosition,
   keyboardCenterX, type KeyboardLayout, type KeyPlacement,
@@ -46,7 +52,7 @@ import { ambientClipMs, chooseIdle, nextAmbientAt, sleepDue } from './idleSchedu
 import { lifePoseAt } from './lifeMotion';
 import { newAttention, stepAttention } from './attentionMotion';
 import { drawChatter, newChatter, sayChatter, type ChatterContext } from './chatter';
-import { readLocal, writeLocal } from './companion';
+import { companionKeys, defaultCompanionSettings, normalizeCompanion, readLocal, writeLocal, type ReminderKind } from './companion';
 import { recordDailyInput, type InputTotals } from './dailyInput';
 import { duoKeys, interactionDurations, type DuoInteraction, type DesktopPairView } from './duoTypes';
 
@@ -424,7 +430,46 @@ async function startBearScene(
     return document.hidden || !windowVisible;
   }
 
-  let entranceStartedAt: number | null = isHidden() ? null : performance.now();
+  let presence = normalizePresence(readLocal(presenceKey, 'work'));
+  let presenceAt = performance.now();
+  let entranceStartedAt: number | null = isHidden() || presence !== 'work' ? null : presenceAt;
+  const previewPresence = document.querySelector<HTMLSelectElement>('#preview-presence');
+  if (previewPresence) {
+    previewPresence.value = presence;
+    previewPresence.addEventListener('change', () => {
+      const next = normalizePresence(previewPresence.value);
+      writeLocal(presenceKey, next);
+      setPresence(next);
+    });
+  }
+  window.addEventListener('storage', event => {
+    if (event.key === presenceKey) setPresence(normalizePresence(readLocal(presenceKey, 'work')));
+  });
+  function setPresence(next: Presence): void {
+    if (next === presence) return;
+    const now = performance.now();
+    endEntrance(now);
+    presence = next;
+    presenceAt = now;
+    if (previewPresence) previewPresence.value = next;
+    pairReaction = null;
+    pendingPairReaction = null;
+    activeIdle = null;
+    idleExit = null;
+    stickerExit = null;
+    pendingSleep = false;
+    characterSwitch = null;
+    character = selectedCharacter;
+    chatter.until = 0;
+    pairTypingUntil = pairMouseUntil = 0;
+    lastActivityAt = now;
+    resetInput(true, true);
+    clearKeyProjections();
+    clearMouseClickEffects();
+    updateSceneLabel();
+    render();
+    updateIdleScene();
+  }
   const inputs = new Map<string, KeyMotion>();
   const motions = new Map<KeyPlacement, KeyMotion>();
   const mouseButtons: Record<MouseButton, MouseButtonMotion> = {
@@ -473,7 +518,29 @@ async function startBearScene(
   let lifeTimer: number | undefined;
   const attention = newAttention();
   const chatter = newChatter(performance.now());
-  const reminderBubble = newChatter(performance.now());
+  const chatBubble = document.querySelector<HTMLElement>('#self-chat')!;
+  const rpsPanel = createRpsPanel(document.querySelector<HTMLElement>('#self-rps')!, rps => {
+    writeLocal(duoKeys.request, {id:crypto.randomUUID(),at:Date.now(),rps} satisfies DesktopPairRequest);
+  });
+  const rpsHand = document.querySelector<HTMLElement>('#self-rps-hand')!;
+  let lastRpsReveal = '';
+  const testReminders = new Map<ReminderKind, boolean>();
+  let lastPartnerReminder = '';
+  const reminders = createReminderCard(document.querySelector<HTMLElement>('#pet-reminders')!, (kind, later) => {
+    const test = testReminders.get(kind);
+    testReminders.delete(kind);
+    if (later) {
+      if (!test) snoozeReminder(kind);
+      return;
+    }
+    if (kind === 'off') {
+      triggerInteraction('wave');
+    } else if (!test) {
+      const settings = normalizeCompanion(readLocal(companionKeys.settings, defaultCompanionSettings));
+      writeLocal(companionKeys.settings, { ...settings, waterAckAt: Date.now() });
+      window.dispatchEvent(new Event('companion-settings'));
+    }
+  }, render);
   const pairedChat = newChatter(performance.now());
   let pairedChatExpires = 0;
   let chatterEnabled = true;
@@ -741,25 +808,23 @@ async function startBearScene(
   function render(): void {
     drawFrame();
     const now = performance.now();
-    if (chatterEnabled && inputEnabled && !isHidden() && exitStartedAt === null && entranceStartedAt === null) {
+    if (presence === 'work' && chatterEnabled && inputEnabled && !isHidden() && exitStartedAt === null && entranceStartedAt === null) {
       if (!activeIdle && !idleExit && !stickerExit && !characterSwitch && now - lastActivityAt > 8000 && now >= chatter.nextIdleAt) {
         speak(isLateNight() ? 'night' : 'idle');
       }
-      ctx.save();
-      ctx.setTransform(canvas.width / scene.width, 0, 0, canvas.height / scene.height, 0, 0);
-      if (now >= reminderBubble.until && now >= pairedChat.until) drawChatter(ctx, chatter, character, now);
-      ctx.restore();
     }
-    if (!isHidden() && now < reminderBubble.until && now >= pairedChat.until) {
+    const speech = isHidden() || reminders.expanded ? null
+      : now < pairedChat.until ? pairedChat
+      : presence === 'work' && chatterEnabled && inputEnabled && exitStartedAt === null && entranceStartedAt === null && now < chatter.until ? chatter : null;
+    showPetSpeech(chatBubble, frameBuffer && nativeFrameEnabled ? '' : speech?.text);
+    // X11's native frame shows only the canvas; keep its text fallback.
+    const nativeSpeech = !isHidden() && reminders.caption
+      ? { ...chatter, text: reminders.caption, startedAt: now - 180, until: now + 350 }
+      : speech;
+    if (frameBuffer && nativeFrameEnabled && nativeSpeech) {
       ctx.save();
       ctx.setTransform(canvas.width / scene.width, 0, 0, canvas.height / scene.height, 0, 0);
-      drawChatter(ctx, reminderBubble, character, now);
-      ctx.restore();
-    }
-    if (!isHidden() && now < pairedChat.until) {
-      ctx.save();
-      ctx.setTransform(canvas.width / scene.width, 0, 0, canvas.height / scene.height, 0, 0);
-      drawChatter(ctx, pairedChat, character, now);
+      drawChatter(ctx, nativeSpeech, character, now);
       ctx.restore();
     }
     syncPassThroughHover();
@@ -826,6 +891,12 @@ async function startBearScene(
       drawExit(ctx, elapsed, character, workstation);
       return;
     }
+    if (presence !== 'work') {
+      headHitArea = null;
+      fishingFrameVisible = false;
+      drawPresence(ctx, presence, now - presenceAt, character, workstation);
+      return;
+    }
     if (entranceStartedAt !== null) {
       const elapsed = now - entranceStartedAt;
       if (elapsed < entranceMs) {
@@ -863,7 +934,7 @@ async function startBearScene(
     }
     const sticker = currentStickerAt(now);
     if (sticker) {
-      headHitArea = drawThoughtScene(ctx, workstation, character, sticker.spec, sticker.pose, now >= pairedChat.until && now >= reminderBubble.until && (!chatterEnabled || now >= chatter.until), facing);
+      headHitArea = drawThoughtScene(ctx, workstation, character, sticker.spec, sticker.pose, now >= pairedChat.until && !reminders.expanded && (!chatterEnabled || now >= chatter.until), facing);
       fishingFrameVisible = false;
       return;
     }
@@ -931,6 +1002,7 @@ async function startBearScene(
 
   function updateSceneLabel(): void {
     const label = exitStartedAt !== null ? `${character}正在蹬桌下班`
+      : presence !== 'work' ? `${character} · ${presenceLabels[presence]}`
       : entranceStartedAt !== null ? `${character}正在从键盘后粗现`
       : characterSwitch ? `${character}正在交接给${characterSwitch.to}`
       : cheekPinchGesture ? `${character}正在被捏脸`
@@ -978,9 +1050,16 @@ async function startBearScene(
     idleTimer = undefined;
     idleTimerAt = Infinity;
     if (isHidden() || entranceStartedAt !== null || exitStartedAt !== null) return;
+    const now = performance.now();
+    if (presence !== 'work') {
+      if (presence !== 'away') {
+        render();
+        armIdleTimer(now, deskIdleFrameMs);
+      }
+      return;
+    }
     if (pairReaction || pendingPairReaction) return;
 
-    const now = performance.now();
     if (activeIdle === null) {
       if (pendingSleep || idleExit || stickerExit) {
         scheduleMotion();
@@ -1008,11 +1087,11 @@ async function startBearScene(
   }
 
   function isManualInteractionActive(): boolean {
-    return Boolean(activeIdle?.manual || idleExit?.manual || stickerExit?.manual);
+    return presence !== 'work' || Boolean(activeIdle?.manual || idleExit?.manual || stickerExit?.manual);
   }
 
   function triggerInteraction(kind: ShortIdleKind | 'phone' | 'sleep'): void {
-    if (exitStartedAt !== null || isHidden() || characterSwitch) return;
+    if (presence !== 'work' || exitStartedAt !== null || isHidden() || characterSwitch) return;
     const action = isShortIdle(kind) ? shortIdleActions[kind] : null;
     if (action && 'ready' in action && typeof action.ready === 'function' && !action.ready(character)) return;
     const now = performance.now();
@@ -1028,7 +1107,7 @@ async function startBearScene(
   }
 
   function recordActivity(): void {
-    if (inputEnabled) wakeFromIdle();
+    if (inputEnabled && presence === 'work') wakeFromIdle();
   }
 
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-interact]')) {
@@ -1064,6 +1143,7 @@ async function startBearScene(
     finishKeyTap(false);
     canvas.classList.remove('head-rub-hover');
     selectedCharacter = next;
+    if (presence !== 'work') { character = next; updateSceneLabel(); }
     clearKeyProjections();
     clearMouseClickEffects();
     render();
@@ -1343,6 +1423,7 @@ async function startBearScene(
   }
 
   window.addEventListener('keydown', (event) => {
+    if (event.target instanceof Element && event.target.closest('[data-rps-ui]')) return;
     if (!inputEnabled || exitStartedAt !== null) return;
     recordActivity();
     if (isManualInteractionActive()) return;
@@ -1627,7 +1708,7 @@ async function startBearScene(
   window.addEventListener('pointerdown', (event) => {
     recordActivity();
     if (nativeMouse || event.pointerType !== 'mouse' || !inputEnabled || exitStartedAt !== null || isManualInteractionActive()) return;
-    if (event.target instanceof Element && header.contains(event.target)) return;
+    if (event.target instanceof Element && (header.contains(event.target) || event.target.closest('[data-rps-ui]'))) return;
     if (cheekPinchGesture || headRubGesture || pendingKeyTap || inputs.has(`pointer:${event.pointerId}`)) return;
     if (petWindow && event.button === 0 && event.target === canvas) return;
     const button = mouseButtonFromDom(event.button);
@@ -1680,6 +1761,16 @@ async function startBearScene(
   window.setInterval(() => {
     const wall = Date.now(), now = performance.now();
     const pairView = readLocal<DesktopPairView | null>(duoKeys.view, null);
+    const game = pairView && wall - pairView.at < 8000 ? pairView.rps : null;
+    const gameNow = wall + (pairView?.serverOffset ?? 0);
+    const notice = pairView?.rpsNotice;
+    rpsPanel(game, gameNow, notice && notice.until > wall ? notice.text : '');
+    const showingHand = game?.revealedAt !== undefined && gameNow - game.revealedAt < 2500;
+    showRpsHand(rpsHand, showingHand ? game?.mine : undefined);
+    if (showingHand && game && lastRpsReveal !== game.id + ':' + game.round && !isHidden()) {
+      lastRpsReveal = game.id + ':' + game.round;
+      if (!isManualInteractionActive() && !pairReaction && !headRubGesture && !cheekPinchGesture) triggerInteraction('wave');
+    }
     const ownChat = pairView && wall - pairView.at < 8000
       ? pairView.bubbles.find(message => message.from === pairView.me.id && message.expiresAt > wall + pairView.serverOffset) : undefined;
     const hadChat = Boolean(pairedChat.text);
@@ -1695,7 +1786,16 @@ async function startBearScene(
     }
     const lease = readLocal(duoKeys.lease, { until: 0 });
     if (lease.until < wall) { pendingPairReaction = null; return; }
-    const command = readLocal<(DuoInteraction & { at: number }) | null>(duoKeys.command, null);
+    const nudge = readLocal<PartnerReminder | null>(duoKeys.partnerReminder, null);
+    if (nudge && isPartnerReminder(nudge.kind) && nudge.id !== lastPartnerReminder && nudge.expiresAt > wall && !isHidden()
+      && !document.fullscreenElement && entranceStartedAt === null && exitStartedAt === null) {
+      lastPartnerReminder = nudge.id;
+      if (!isManualInteractionActive() && !pairReaction && !headRubGesture && !cheekPinchGesture) {
+        triggerInteraction(nudge.kind === 'water' ? 'water' : nudge.kind === 'meal' ? 'noodle' : 'stretch');
+      }
+      status.textContent = reminders.showPartner(nudge.kind, nudge.name);
+    }
+    const command = presence === 'work' ? readLocal<(DuoInteraction & { at: number }) | null>(duoKeys.command, null) : null;
     if (command && command.id !== lastPairCommand && wall - command.at >= 0 && wall - command.at < 15_000
       && Object.hasOwn(interactionDurations, command.kind)) {
       lastPairCommand = command.id;
@@ -1719,7 +1819,7 @@ async function startBearScene(
     }
     const duration = activeIdle && isShortIdle(activeIdle.kind) ? shortIdleActions[activeIdle.kind].durationMs : activeIdle?.manual ? 7000 : 0;
     writeLocal(duoKeys.state, {
-      at: wall, character, activity: inputEnabled && !isHidden() ? (wall < pairTypingUntil ? 'typing' : wall < pairMouseUntil ? 'mouse' : 'idle') : 'idle',
+      at: wall, character, mode: presence, modeElapsed: presence === 'work' ? 0 : now - presenceAt, activity: presence === 'work' && inputEnabled && !isHidden() ? (wall < pairTypingUntil ? 'typing' : wall < pairMouseUntil ? 'mouse' : 'idle') : 'idle',
       typingCount: pairTypingCount, typingAt: pairTypingAt,
       action: activeIdle?.kind ?? null, elapsed: activeIdle ? now - activeIdle.startedAt : 0,
       busyFor: activeIdle ? Math.max(0, duration - (now - activeIdle.startedAt)) + 500 : idleExit || stickerExit ? 1340 : 0,
@@ -1857,17 +1957,14 @@ async function startBearScene(
   if (entranceStartedAt !== null) scheduleMotion();
   updateIdleScene();
   scheduleLifeTick();
-  startCompanion(() => !isHidden() && entranceStartedAt === null && exitStartedAt === null && performance.now() >= reminderBubble.until, kind => {
-    if (kind === 'water' && !activeIdle && !idleExit && inputEnabled) triggerInteraction('water');
-    const now = performance.now();
-    reminderBubble.text = kind === 'water' ? '喝口水吧，休息一下眼睛。' : '到下班时间啦，今天辛苦了！';
-    reminderBubble.startedAt = now; reminderBubble.until = now + 12_000;
-    status.textContent = reminderBubble.text;
-    render();
-  }, () => {
-    if (reminderBubble.text && !isHidden()) {
-      if (performance.now() >= reminderBubble.until) reminderBubble.text = '';
-      render();
-    }
-  });
+  const snoozeReminder = startCompanion(
+    () => !isHidden() && !document.fullscreenElement && entranceStartedAt === null && exitStartedAt === null && !reminders.expanded,
+    (kind, settings, test) => {
+      testReminders.set(kind, test);
+      if (!isManualInteractionActive() && !pairReaction && !headRubGesture && !cheekPinchGesture) {
+        triggerInteraction(kind === 'water' ? 'water' : 'stretch');
+      }
+      status.textContent = reminders.show(kind, settings.offTime);
+    },
+  );
 }

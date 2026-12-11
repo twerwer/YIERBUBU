@@ -5,6 +5,8 @@ import {keyForCode,keyPoint} from './keyboard';
 import {lifePoseAt} from './lifeMotion';
 import {previewActions,renderPreview} from './previewRenderer';
 import {type DuoMember,type DuoInteraction,interactionDurations} from './duoTypes';
+import {drawPresence} from './drawPresence';
+import {normalizePresence} from './presence';
 import {typingTaps} from './pairTyping';
 import {addCanvasKeyProjection,clearCanvasKeyProjections,drawCanvasKeyProjections,type CanvasKeyProjection} from './keyProjection';
 
@@ -45,6 +47,16 @@ function drawDuoProjections(ctx:CanvasRenderingContext2D,member:DuoMember,now:nu
 }
 
 export function drawDuoMember(ctx:CanvasRenderingContext2D,member:DuoMember,now:number,reaction?:DuoInteraction,options:{showThought?:boolean;keyProjection?:boolean}={}):void {
+  const mode = normalizePresence(member.state.mode);
+  if (member.online && mode !== 'work') {
+    clearDuoProjections(ctx);
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.clearRect(0, 0, 600, 500);
+    drawPresence(ctx, mode, now - member.state.startedAt, member.character, {
+      mouse: mouseHomeFor('87'), pressDepths: new Map(), devicesFacePet: false, keyboardLayout: '87',
+    });
+    return;
+  }
   const elapsed=reaction?now-reaction.playAt:-1;
   const reacting=elapsed>=0 && elapsed<interactionDurations[reaction!.kind];
   const action=previewActions.find(x=>x.id===(reacting?reaction!.kind:member.state.action));

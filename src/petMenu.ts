@@ -1,4 +1,6 @@
 import './petMenu.css';
+import { readLocal, writeLocal } from './companion';
+import { normalizePresence, presenceKey } from './presence';
 import type { Character } from './bearScene';
 import { tauri, type PetPreferences } from './desktopApi';
 
@@ -16,6 +18,7 @@ const rootMenu = document.querySelector<HTMLDivElement>('#menu-root')!;
 const interactTrigger = document.querySelector<HTMLButtonElement>('#interact-trigger')!;
 const interactMenu = document.querySelector<HTMLDivElement>('#submenu-interact')!;
 const switchCharacter = document.querySelector<HTMLButtonElement>('#switch-character')!;
+const presenceControls = rootMenu.querySelectorAll<HTMLButtonElement>('[data-presence]');
 const pause = document.querySelector<HTMLButtonElement>('#pause')!;
 const exclusiveInteract = document.querySelector<HTMLButtonElement>('#exclusive-interact')!;
 
@@ -155,6 +158,11 @@ let closing = false;
 if (tauri) stage.style.visibility = 'hidden';
 
 async function refresh() {
+  const presence = normalizePresence(readLocal(presenceKey, 'work'));
+  for (const control of presenceControls) {
+    if (control.dataset.presence === presence) control.setAttribute('aria-current', 'true');
+    else control.removeAttribute('aria-current');
+  }
   if (!tauri) return;
   try {
     const { paused, character, expandLeft: left } = await tauri.core.invoke<PetMenuState>('pet_menu_state');
@@ -191,7 +199,10 @@ for (const item of rootMenu.querySelectorAll<HTMLButtonElement>('[role="menuitem
     });
   } else {
     item.addEventListener('pointerenter', () => scheduleCloseSubmenus());
-    item.addEventListener('click', () => dismiss(item.dataset.action));
+    item.addEventListener('click', () => {
+      if (item.dataset.presence) writeLocal(presenceKey, normalizePresence(item.dataset.presence));
+      dismiss(item.dataset.action);
+    });
   }
 }
 

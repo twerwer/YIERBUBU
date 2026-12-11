@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { build } from 'esbuild';
 const compiled = await build({ entryPoints: ['src/companion.ts'], bundle: true, write: false, platform:'node',format:'esm' });
-const {advanceCompanion,defaultCompanionSettings:newSettings,newCompanionState,localDay,normalizeCompanion,restoreCompanionState} = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
+const {advanceCompanion,deferCompanion,defaultCompanionSettings:newSettings,newCompanionState,localDay,normalizeCompanion,restoreCompanionState} = await import(`data:text/javascript;base64,${Buffer.from(compiled.outputFiles[0].text).toString('base64')}`);
 const chatBundle=await build({entryPoints:['src/pairChat.ts'],bundle:true,write:false,platform:'node',format:'esm'});
 const chat=await import(`data:text/javascript;base64,${Buffer.from(chatBundle.outputFiles[0].text).toString('base64')}`);
 
@@ -89,4 +89,29 @@ test('reminder settings clamp invalid inputs', () => {
   assert.equal(normalizeCompanion({offTime:'25:90',waterMinutes:-1}).offTime,'18:00');
   assert.equal(normalizeCompanion({waterMinutes:-1}).waterMinutes,1);
   assert.equal(normalizeCompanion({waterMinutes:999}).waterMinutes,180);
+});
+
+test('snoozed reminders survive reload, wait until visible, and fire once', () => {
+  const now = at(10, 18, 0), original = newCompanionState(now);
+  original.lastOffDate = localDay(now);
+  deferCompanion(original, 'water', now);
+  deferCompanion(original, 'off', now);
+  const state = restoreCompanionState(original, now);
+  const settings = {...newSettings, waterMinutes: 1};
+  state.waterMs = 60_000;
+  assert.equal(advanceCompanion(state, settings, now + 599_999, 1000, true), null);
+  assert.equal(advanceCompanion(state, settings, now + 600_000, 1, false), null);
+  assert.equal(advanceCompanion(state, settings, now + 601_000, 1000, true), 'water');
+  assert.equal(advanceCompanion(state, settings, now + 899_999, 1000, true), null);
+  assert.equal(advanceCompanion(state, settings, now + 900_000, 1, true), 'off');
+  assert.equal(advanceCompanion(state, settings, now + 901_000, 1000, true), null);
+});
+
+test('drinking acknowledgement and disabling off duty clear pending snoozes', () => {
+  const now = at(10, 18, 0), state = newCompanionState(now);
+  deferCompanion(state, 'water', now);
+  deferCompanion(state, 'off', now);
+  advanceCompanion(state, {...newSettings, offEnabled: false, waterAckAt: now + 1}, now + 1, 1, true);
+  assert.equal(state.waterSnoozeAt, 0);
+  assert.equal(state.offSnoozeAt, 0);
 });

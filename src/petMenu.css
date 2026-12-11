@@ -57,6 +57,9 @@ html, body {
   top: 5px;
   width: 170px;
 }
+.presence-menu { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; padding: 4px 1px; }
+.presence-menu button { text-align: center; font-size: 12px; padding: 0; border: 1px solid var(--menu-border); }
+.presence-menu button[aria-current="true"] { background: var(--menu-active-bg); font-weight: 650; }
 .menu-level-2 {
   width: 112px;
   animation: submenu-in 90ms ease-out;

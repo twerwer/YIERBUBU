@@ -12,7 +12,7 @@
     <div id="invitation" hidden><small>把邀请码发给小伙伴</small><div class="invitation-row"><input id="room-code" readonly aria-label="房间邀请码"><button id="copy-code">复制</button></div><small>十分钟有效，对方加入后由你确认。</small></div>
     <p id="pair-status" role="status">未配对</p>
     <div id="request" hidden><span id="request-name"></span><button id="accept">同意配对</button><button id="reject">拒绝</button></div>
-    <details class="room-options"><summary>陪伴选项</summary><div class="preferences"><label><input type="checkbox" id="share" checked> 同步打字和鼠标活跃状态</label><label><input type="checkbox" id="receive" checked> 接收对方互动</label><label><input type="checkbox" id="desktop"> 同步本机桌宠主窗口</label><label><input type="checkbox" id="share-totals"> 向已配对伙伴共享今日键鼠总量</label></div><p class="hint">统计不保存具体按键、输入内容或鼠标轨迹。</p></details>
+    <details class="room-options"><summary>陪伴选项</summary><div class="preferences"><label><input type="checkbox" id="share" checked> 同步打字和鼠标活跃状态</label><label><input type="checkbox" id="receive" checked> 接收对方互动与提醒</label><label><input type="checkbox" id="desktop"> 同步本机桌宠主窗口</label><label><input type="checkbox" id="share-totals"> 向已配对伙伴共享今日键鼠总量</label></div><p class="hint">统计不保存具体按键、输入内容或鼠标轨迹。</p></details>
     <button id="leave" class="leave-room" disabled>离开／解除配对</button>
   </section>
   <section class="stages" aria-label="双人画面">
@@ -40,6 +40,7 @@
       </div>
       <div id="chat-action-list" aria-label="选择伙伴动作" hidden><p id="chat-action-note" class="hint"></p></div>
     </div>
+    <div id="chat-rps" data-rps-ui aria-label="剪刀石头布" hidden></div>
     <form id="chat-form">
       <div class="chat-compose">
         <button id="chat-actions" type="button" aria-controls="chat-action-list" aria-expanded="false" title="给伙伴一个动作">动作</button>

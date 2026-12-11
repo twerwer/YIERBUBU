@@ -14,6 +14,7 @@
           <label><input type="radio" name="character" value="一二" checked /><span>一二</span></label>
           <label><input type="radio" name="character" value="布布" /><span>布布</span></label>
         </fieldset>
+        <label class="projection-setting">状态 <select id="preview-presence"><option value="work">工作</option><option value="away">离开</option><option value="rest">休息</option><option value="meal">吃饭</option></select></label>
         <label class="projection-setting"><input id="pet-key-projection" type="checkbox"> 按键投影</label>
         <label class="layout-setting">
           键盘布局
@@ -30,6 +31,10 @@
           一二和布布的动画需要浏览器支持 Canvas。
         </canvas>
         <div id="key-projections" aria-hidden="true"></div>
+        <div id="self-chat" class="pet-speech" hidden role="status"></div>
+        <div id="pet-reminders" aria-label="桌宠提醒"></div>
+        <div id="self-rps" data-rps-ui aria-label="剪刀石头布" hidden></div>
+        <div id="self-rps-hand" class="rps-hand" role="img" hidden></div>
       </div>
       <p class="bear-hint">移动鼠标、敲键盘、点按键帽，按住头顶揉一揉，或按住左脸颊捏一捏</p>
       <fieldset class="animation-controls" id="animation-controls">

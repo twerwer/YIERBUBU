@@ -1,0 +1,57 @@
+/* Use CSS pixels on both pets, independent of Canvas and window scaling. */
+.pet-speech {
+  position: absolute;
+  z-index: 2;
+  top: 4px;
+  left: 8%;
+  right: 8%;
+  box-sizing: border-box;
+  max-height: min(104px, 45%);
+  overflow: auto;
+  padding: 8px 12px;
+  border: 1px solid #dabbaa;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #fffefa, #fff1e9);
+  color: #583a2e;
+  box-shadow: 0 4px 12px #72504426;
+  font: 500 14px/1.5 system-ui, "Microsoft YaHei", sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.pet-speech:not([hidden]) { animation: pet-speech-in 180ms ease-out; }
+@keyframes pet-speech-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pet-speech:not([hidden]) { animation: none; }
+}
+#pet-reminders { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.pet-reminder {
+  --accent: #237094;
+  --paper: #eefbff;
+  border-color: var(--accent);
+  background: linear-gradient(135deg, white, var(--paper));
+  color: var(--accent);
+  pointer-events: auto;
+  white-space: normal;
+}
+.pet-reminder[data-kind="meal"] { --accent: #537034; --paper: #f2fae9; }
+.pet-reminder[data-kind="off"] { --accent: #924820; --paper: #fff0d8; }
+.pet-reminder strong { display: block; font-size: 15px; }
+.pet-reminder-actions { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
+.pet-reminder button, .pet-reminder-dot {
+  border: 1px solid var(--accent, #aa826e);
+  border-radius: 8px;
+  background: white;
+  color: inherit;
+  font: 600 12px/1.3 system-ui, sans-serif;
+  padding: 4px 7px;
+  cursor: pointer;
+}
+.pet-reminder button:first-child { color: white; background: var(--accent); }
+.pet-reminder-dots { position: absolute; top: 6px; right: 2%; display: flex; gap: 3px; }
+.pet-reminder-dot { pointer-events: auto; font-size: 14px; padding: 2px 4px; }
+#pet-reminders:has(.pet-reminder:not([hidden])) .pet-reminder-dots,
+#self-chat:not([hidden]) + #pet-reminders .pet-reminder-dots { top: auto; bottom: 6px; }

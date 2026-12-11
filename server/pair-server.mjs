@@ -14,6 +14,9 @@ const actions = new Set(['wave','heart','dance','yawn','water','tea','boba','noo
 const partnerActions=JSON.parse(readFileSync(new URL('../pair-interactions.json',import.meta.url),'utf8'));
 export const interactionMs=Object.fromEntries(Object.entries(partnerActions).map(([id,action])=>[id,action.ms]));
 const basic=new Set(['pet','poke','heart']);
+const presenceModes = new Set(['away','rest','meal']);
+const reminderKinds = new Set(['water','meal','off']);
+const reminderCooldownMs = 5000;
 const graceMs=120_000, inviteMs=600_000;
 const cleanName = name => typeof name === 'string' ? name.trim().slice(0,20) || '小伙伴' : '小伙伴';
 const dayMs=86_400_000;
@@ -97,16 +100,87 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
     wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws));
   });
   const send=(s,data)=>{if(s?.ws?.readyState===WebSocket.OPEN)s.ws.send(JSON.stringify({...data,serverTime:Date.now()}));};
-  const member=s=>({id:s.id,name:s.name,character:s.character,online:!!s.ws,acceptInteractions:s.acceptInteractions,interactionVersion:s.interactionVersion,state:s.state,dailyInput:s.dailyInput});
+  const member=s=>({id:s.id,name:s.name,character:s.character,online:!!s.ws,acceptInteractions:s.acceptInteractions,interactionVersion:s.interactionVersion,reminderVersion:s.reminderVersion,rpsVersion:s.rpsVersion,state:s.state,dailyInput:s.dailyInput});
   const snapshot=room=>{
     if(!room)return;
     for(const s of room.members)send(s,{type:'room',code:room.code,pending:room.pending?member(room.pending):null,members:room.members.map(member)});
   };
   const error=(s,message)=>send(s,{type:'error',message});
+  function closeRps(room, reason) {
+    if (!room?.rps) return;
+    const game = room.rps;
+    clearTimeout(game.timer);
+    room.rps = null;
+    for (const player of room.members) send(player, {type:'rpsClosed', id:game.id, reason});
+  }
+  function publishRps(room) {
+    const g = room.rps;
+    for (const player of room.members) {
+      const peer = room.members.find(other => other !== player);
+      const revealed = g.phase === 'reveal' || g.phase === 'done';
+      send(player, {type:'rps', id:g.id, phase:g.phase, incoming:player.id !== g.from, round:g.round,
+        deadline:g.deadline, mine:g.choices[player.id], peerReady:!!g.choices[peer.id],
+        other:revealed ? g.choices[peer.id] : undefined, score:g.score[player.id], peerScore:g.score[peer.id],
+        winner:revealed ? (!g.winner ? 'draw' : g.winner === player.id ? 'me' : 'peer') : undefined,
+        revealedAt:revealed ? g.revealedAt : undefined});
+    }
+  }
+  function rpsPhase(room, phase, ms, next) {
+    const g = room.rps;
+    clearTimeout(g.timer);
+    g.phase = phase;
+    g.deadline = Date.now() + ms;
+    g.timer = setTimeout(() => { if (room.rps === g) next(); }, ms);
+    g.timer.unref();
+    publishRps(room);
+  }
+  function rpsRound(room) {
+    const g = room.rps;
+    g.round++;
+    g.choices = Object.create(null);
+    rpsPhase(room, 'pick', 45_000, () => closeRps(room, '出拳超时，游戏已结束'));
+  }
+  function handleRps(s, m) {
+    const room = s.room, peer = confirmed(s) ? room.members.find(x => x !== s) : null;
+    if (!peer?.ws) { error(s, '配对且双方在线才能玩小游戏'); return; }
+    if (s.rpsVersion !== 1 || peer.rpsVersion !== 1) { error(s, '双方更新后才能玩小游戏'); return; }
+    const g = room.rps, now = Date.now();
+    if (m.op === 'invite') {
+      if (!peer.acceptInteractions) { error(s, '伙伴开启了免打扰'); return; }
+      if (g && g.phase !== 'done') { publishRps(room); return; }
+      if (s.rpsAfter > now) { error(s, '邀请太快，请稍等几秒'); return; }
+      s.rpsAfter = now + 5000;
+      if (g) clearTimeout(g.timer);
+      room.rps = {id:randomBytes(12).toString('hex'), from:s.id, round:0, choices:Object.create(null),
+        score:{[s.id]:0,[peer.id]:0}};
+      rpsPhase(room, 'invite', 30_000, () => closeRps(room, '小游戏邀请已过期'));
+      return;
+    }
+    if (!g || g.id !== m.id || g.deadline <= now) return;
+    if (m.op === 'leave') { closeRps(room, g.phase === 'done' ? '' : '小游戏已退出'); return; }
+    if (g.phase === 'invite' && s.id !== g.from) {
+      if (m.op === 'accept') rpsRound(room);
+      else if (m.op === 'decline') closeRps(room, '小游戏邀请已谢绝');
+      return;
+    }
+    if (m.op !== 'pick' || g.phase !== 'pick' || m.round !== g.round || g.choices[s.id] ||
+        !['rock','paper','scissors'].includes(m.choice)) return;
+    g.choices[s.id] = m.choice;
+    const theirs = g.choices[peer.id];
+    if (!theirs) { publishRps(room); return; }
+    const beats = {rock:'scissors',scissors:'paper',paper:'rock'};
+    g.winner = m.choice === theirs ? null : beats[m.choice] === theirs ? s.id : peer.id;
+    if (g.winner) g.score[g.winner]++;
+    g.revealedAt = now;
+    const done = g.winner && g.score[g.winner] >= 2;
+    if (done) rpsPhase(room, 'done', 30_000, () => closeRps(room, ''));
+    else rpsPhase(room, 'reveal', 2800, () => rpsRound(room));
+  }
   function leave(s) {
     if(s.waiting) {const r=s.waiting;s.waiting=null;if(r.pending===s){r.pending=null;snapshot(r);}}
     const r=s.room;if(!r)return;
     if(confirmed(s)){savePairs(null,r);rememberedSessions-=2;}
+    closeRps(r, '配对已解除');
     invites.delete(r.code);rooms.delete(r);
     if(r.pending){send(r.pending,{type:'unpaired',reason:'邀请已取消'});r.pending.waiting=null;}
     for(const m of r.members){m.room=null;m.state=initialState();m.dailyInput=undefined;send(m,{type:'unpaired',reason:'配对已解除'});}
@@ -129,8 +203,10 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
         session=old??{id:randomBytes(12).toString('hex'),token:randomBytes(24).toString('hex'),name:cleanName(m.name),character:m.character==='布布'?'布布':'一二',acceptInteractions:true,state:initialState(),room:null,waiting:null,ws:null,disconnectedAt:0,cooldown:0,chatAfter:0};
         if(typeof m.acceptInteractions==='boolean')session.acceptInteractions=m.acceptInteractions;
         session.interactionVersion=m.interactionVersion===2?2:1;
+        session.reminderVersion=m.reminderVersion===1?1:undefined;
+        session.rpsVersion=m.rpsVersion===1?1:undefined;
         session.ws=ws;sessions.set(session.token,session);clearTimeout(helloTimer);
-        send(session,{type:'welcome',token:session.token,me:member(session),interactionVersion:2,dailyInputVersion:1,paired:confirmed(session)});snapshot(session.room);
+        send(session,{type:'welcome',token:session.token,me:member(session),interactionVersion:2,dailyInputVersion:1,reminderVersion:1,rpsVersion:1,paired:confirmed(session)});snapshot(session.room);
         if(session.waiting)send(session,{type:'waiting'});
         return;
       }
@@ -164,7 +240,11 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
         const now=Date.now();
         const previous=s.state;
         s.state={activity:['typing','mouse'].includes(m.activity)?m.activity:'idle',action:actions.has(m.action)?m.action:null,startedAt:now-Math.min(60_000,Math.max(0,Number(m.elapsed)||0)),busyUntil:now+Math.min(15_000,Math.max(0,Number(m.busyFor)||0))};
-        if(Number.isSafeInteger(m.typingCount) && m.typingCount>=0) {
+        if (s.reminderVersion===1 && presenceModes.has(m.mode)) {
+          const sameMode = previous.mode===m.mode;
+          s.state={mode:m.mode,activity:'idle',action:null,startedAt:sameMode?previous.startedAt:now,busyUntil:0};
+        }
+        if(!s.state.mode && Number.isSafeInteger(m.typingCount) && m.typingCount>=0) {
           const changed=m.typingCount!==previous.typingCount;
           const delta=m.typingCount-(previous.typingCount??0);
           s.state.typingCount=m.typingCount;
@@ -189,11 +269,25 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
         s.chatAfter=now+1000;
         const message={type:'chat',id:randomBytes(12).toString('hex'),from:s.id,text,expiresAt:now+12_000};
         for(const x of r.members)send(x,message);
+      } else if(m.type==='game' && m.game==='rps') {
+        handleRps(s, m);
+      } else if(m.type==='remind') {
+        const target = confirmed(s) ? r.members.find(x=>x!==s) : null;
+        if(!target?.ws){error(s,'配对且对方在线后才能发送提醒');return;}
+        if(s.reminderVersion!==1 || target.reminderVersion!==1){error(s,'双方更新后才能发送提醒');return;}
+        if(!target.acceptInteractions){error(s,'对方开启了免打扰');return;}
+        if(!reminderKinds.has(m.kind)){error(s,'不支持的提醒');return;}
+        const now=Date.now();
+        if(s.reminderAfter>now){error(s,'提醒发送太快，请等几秒');return;}
+        s.reminderAfter=now+reminderCooldownMs;
+        send(target,{type:'reminder',id:randomBytes(12).toString('hex'),from:s.id,kind:m.kind,expiresAt:now+30_000});
+        send(s,{type:'reminderSent',kind:m.kind});
       } else if(m.type==='interact') {
         const target=r?.members.find(x=>x!==s);
         if(!target?.ws){error(s,'对方未在线');return;}
         if(!target.acceptInteractions){error(s,'对方开启了免打扰');return;}
         if(typeof m.kind!=='string' || !Object.hasOwn(partnerActions,m.kind)){error(s,'不支持的互动');return;}
+        if(target.state.mode){error(s,'对方当前不在工作状态，可发送提醒');return;}
         if(!basic.has(m.kind) && (s.interactionVersion!==2 || target.interactionVersion!==2)){error(s,'双方更新后才能使用此动作');return;}
         const action=partnerActions[m.kind];
         if(action.owner && action.owner!==target.character){error(s,'对方角色不支持这个动作');return;}
@@ -208,6 +302,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
     ws.on('close',()=>{
       clearTimeout(helloTimer);if(!session || session.ws!==ws)return;
       session.ws=null;session.disconnectedAt=Date.now();session.state=initialState();session.dailyInput=undefined;
+      closeRps(session.room, '伙伴暂时离线，小游戏已结束');
       if(session.waiting){const r=session.waiting;r.pending=null;session.waiting=null;snapshot(r);}
       snapshot(session.room);
     });
@@ -220,7 +315,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
   },15_000);timer.unref();
   return {
     listen:()=>new Promise(resolve=>http.listen(port,host,()=>resolve(http.address()))),
-    close:async()=>{clearInterval(timer);for(const ws of wss.clients)ws.terminate();await new Promise(resolve=>wss.close(resolve));await new Promise(resolve=>http.close(resolve));},
+    close:async()=>{clearInterval(timer);for(const room of rooms)closeRps(room, '');for(const ws of wss.clients)ws.terminate();await new Promise(resolve=>wss.close(resolve));await new Promise(resolve=>http.close(resolve));},
   };
 }
 

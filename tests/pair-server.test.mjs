@@ -13,10 +13,10 @@ async function client(url,options={}){
     const m=JSON.parse(raw);messages.push(m);
     for(const w of [...waiters])if(w.match(m)){waiters.splice(waiters.indexOf(w),1);clearTimeout(w.timer);w.resolve(m);}
   });
-  const wait=match=>{
+  const wait=(match,timeout=2500)=>{
     const found=messages.find(match);if(found)return Promise.resolve(found);
     return new Promise((resolve,reject)=>{
-      const w={match,resolve,timer:setTimeout(()=>{waiters.splice(waiters.indexOf(w),1);reject(new Error('message timeout'));},2500)};waiters.push(w);
+      const w={match,resolve,timer:setTimeout(()=>{waiters.splice(waiters.indexOf(w),1);reject(new Error('message timeout'));},timeout)};waiters.push(w);
     });
   };
   await once(ws,'open');ws.send(JSON.stringify({type:'hello',name:'测试',...options}));
@@ -39,6 +39,86 @@ test('pairing requires host approval and rejects a third participant',async t=>{
   const {a,b,url}=await fixture(t);await pair(a,b);
   const c=await client(url);c.send({type:'join',code:a.messages.find(m=>m.type==='room').code});
   assert.match((await c.wait(m=>m.type==='error')).message,/邀请码/);
+});
+test('RPS requires acceptance, conceals picks, and awards the first two wins',async t=>{
+  const {url}=await fixture(t);
+  const a=await client(url,{rpsVersion:1}),b=await client(url,{rpsVersion:1}),c=await client(url,{rpsVersion:1});
+  const play=(s,op,fields={})=>s.send({type:'game',game:'rps',op,...fields});
+  assert.equal(a.welcome.rpsVersion,1);
+  play(c,'invite');assert.match((await c.wait(m=>m.type==='error')).message,/配对/);
+  await pair(a,b);play(a,'invite');
+  const invite=await b.wait(m=>m.type==='rps'&&m.phase==='invite');
+  assert.equal(invite.incoming,true);
+  const {id}=invite;
+  play(a,'pick',{id,round:0,choice:'rock'});
+  play(a,'accept',{id});
+  a.send({type:'ping',sentAt:9});await a.wait(m=>m.type==='pong'&&m.sentAt===9);
+  assert.equal(a.messages.some(m=>m.type==='rps'&&m.phase==='pick'),false);
+  play(b,'accept',{id});
+  await a.wait(m=>m.type==='rps'&&m.phase==='pick'&&m.round===1);
+  play(a,'pick',{id,round:1,choice:'rock'});
+  const hidden=await b.wait(m=>m.type==='rps'&&m.phase==='pick'&&m.peerReady);
+  assert.equal(hidden.other,undefined);assert.equal(hidden.mine,undefined);
+  assert.equal(JSON.stringify(hidden).includes('rock'),false);
+  play(a,'pick',{id,round:1,choice:'paper'});
+  play(b,'pick',{id,round:1,choice:'scissors'});
+  const first=await b.wait(m=>m.type==='rps'&&m.phase==='reveal');
+  assert.equal(first.other,'rock');assert.equal(first.mine,'scissors');
+  assert.equal(first.winner,'peer');assert.equal(first.peerScore,1);
+  await a.wait(m=>m.type==='rps'&&m.phase==='pick'&&m.round===2,4000);
+  play(a,'pick',{id,round:1,choice:'rock'});
+  play(a,'pick',{id,round:2,choice:'paper'});
+  play(b,'pick',{id,round:2,choice:'rock'});
+  const done=await a.wait(m=>m.type==='rps'&&m.phase==='done');
+  assert.equal(done.score,2);assert.equal(done.peerScore,0);assert.equal(done.winner,'me');
+  assert.equal(c.messages.some(m=>m.type==='rps'),false);
+  play(b,'leave',{id});await a.wait(m=>m.type==='rpsClosed');
+});
+test('RPS declines invitations under do-not-disturb, and an accepted game ends on disconnect',async t=>{
+  const {url}=await fixture(t);
+  const a=await client(url,{rpsVersion:1}),b=await client(url,{rpsVersion:1,acceptInteractions:false});
+  await pair(a,b);
+  a.send({type:'game',game:'rps',op:'invite'});
+  assert.match((await a.wait(m=>m.type==='error')).message,/免打扰/);
+  b.send({type:'profile',acceptInteractions:true});
+  await a.wait(m=>m.type==='room'&&m.members.some(x=>x.id===b.welcome.me.id&&x.acceptInteractions));
+  a.send({type:'game',game:'rps',op:'invite'});
+  const invitation=await b.wait(m=>m.type==='rps'&&m.phase==='invite');
+  b.send({type:'game',game:'rps',op:'accept',id:invitation.id});
+  await a.wait(m=>m.type==='rps'&&m.phase==='pick');
+  b.ws.close();
+  assert.match((await a.wait(m=>m.type==='rpsClosed')).reason,/离线/);
+});
+test('supported partners share manual presence and receive only explicit reminders',async t=>{
+  const {url}=await fixture(t);
+  const a=await client(url,{reminderVersion:1}),b=await client(url,{reminderVersion:1});
+  const outsider=await client(url,{reminderVersion:1});
+  assert.equal(a.welcome.reminderVersion,1);
+  outsider.send({type:'remind',kind:'meal'});
+  assert.match((await outsider.wait(m=>m.type==='error')).message,/配对/);
+  await pair(a,b);
+  for(const mode of ['away','rest','meal']){
+    b.clear();a.send({type:'state',mode,activity:'typing',typingCount:42,action:'wave',elapsed:5});
+    const state=(await b.wait(m=>m.type==='room')).members.find(x=>x.id===a.welcome.me.id).state;
+    assert.equal(state.mode,mode);assert.equal(state.action,null);
+    assert.equal(state.activity,'idle');assert.equal(state.typingCount,undefined);
+    b.clear();a.send({type:'state',mode});
+    assert.equal((await b.wait(m=>m.type==='room')).members.find(x=>x.id===a.welcome.me.id).state.startedAt,state.startedAt);
+  }
+  b.send({type:'remind',kind:'water',from:outsider.welcome.me.id,text:'untrusted'});
+  const prompt=await a.wait(m=>m.type==='reminder');
+  assert.equal(prompt.kind,'water');assert.equal(prompt.from,b.welcome.me.id);assert.equal(prompt.text,undefined);
+  assert.equal((await b.wait(m=>m.type==='reminderSent')).kind,'water');
+  b.send({type:'remind',kind:'off'});
+  assert.match((await b.wait(m=>m.type==='error')).message,/太快/);
+  outsider.send({type:'ping',sentAt:1});await outsider.wait(m=>m.type==='pong');
+  assert.equal(outsider.messages.some(m=>m.type==='reminder'),false);
+  b.clear();a.send({type:'state',mode:'work',activity:'mouse'});
+  assert.equal((await b.wait(m=>m.type==='room')).members.find(x=>x.id===a.welcome.me.id).state.activity,'mouse');
+  a.clear();b.send({type:'profile',acceptInteractions:false});
+  await a.wait(m=>m.type==='room' && m.members.some(x=>x.id===b.welcome.me.id && !x.acceptInteractions));
+  a.send({type:'remind',kind:'meal'});
+  assert.match((await a.wait(m=>m.type==='error')).message,/免打扰/);
 });
 test('coarse state is sanitized and private key data never reaches partner',async t=>{
   const {a,b}=await fixture(t);await pair(a,b);b.clear();
