@@ -1777,11 +1777,13 @@ async function startBearScene(
       } else if (payload.kind === 'reset') {
         resetInput(true, true);
       } else if (payload.kind === 'key' || payload.kind === 'backgroundKey') {
-        const source = `background:${payload.code}`;
+        // A transparent WebView can report stale focus on macOS. Native events
+        // are authoritative; share DOM key identity to avoid duplicate holds.
+        const source = `key:${payload.code}`;
         if (!payload.down) {
           // 松开前可能已经把焦点切回桌宠。
           release(source);
-        } else if (payload.kind === 'backgroundKey' || !document.hasFocus()) {
+        } else {
           const key = keyForCode(payload.code, workstation.keyboardLayout);
           if (key) hold(source, key, true);
         }

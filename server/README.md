@@ -63,7 +63,9 @@ npm run pair:server
 
 最终检查必须包含远程 `/health`、网页资源和两个真实客户端的配对互动。若本机可访问而公网无法访问，还需检查系统防火墙和云安全组的 9000/TCP 入站配置。
 
-当前服务由 systemd 的 `yierbubu-pair.service` 管理，使用独立用户 `yierbubu`，已启用开机自启和异常重启。发布目录为 `/opt/yierbubu/releases/20261210-duo-65e8a8dd`，`/opt/yierbubu/current` 为当前版本链接。环境文件为 `/etc/yierbubu-pair.env`，允许公网网页、本机开发页面及桌面 WebView 来源。
+当前服务由 systemd 的 `yierbubu-pair.service` 管理，使用独立用户 `yierbubu`，已启用开机自启和异常重启。2026-12-11 已更新至 0.2.2（源码 `bc2449f`），发布目录为 `/opt/yierbubu/releases/20261211-v0.2.2-bc2449f`，`/opt/yierbubu/current` 为当前版本链接。环境文件为 `/etc/yierbubu-pair.env`，允许公网网页、本机开发页面及桌面 WebView 来源。
+
+已确认配对保存于 `/var/lib/yierbubu-pair/pairs.json`，目录权限 0700、文件权限 0600，由服务用户读写，位于网页目录之外。升级前的旧服务只保存在内存，首次升级需重新配对一次；此后服务重启会恢复配对。本次已通过两个公网 WebSocket 客户端验证确认配对、聊天、扩展喝水互动，以及实际服务重启后的原身份和配对恢复；验证配对已解除，服务器不保存聊天记录。旧版本链接、服务单元及环境配置备份保留在 `/opt/yierbubu/backups/20261211-v0.2.2-bc2449f`。
 
 经用户明确指定，`huayang.service` 已停止并禁用开机自启；8082 不再监听。原程序与服务单元仍保留，额外备份为 `/opt/yierbubu/huayang.service.before-duo`。恢复花漾可执行 `systemctl enable --now huayang.service`。其他站点、数据库和 Nginx 均未停止。
 

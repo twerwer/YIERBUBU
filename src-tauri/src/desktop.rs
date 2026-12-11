@@ -307,6 +307,8 @@ pub struct PetSettings {
     #[cfg(target_os = "macos")]
     macos_input: InputStatus,
     #[cfg(target_os = "macos")]
+    macos_input_diagnostics: macos::InputDiagnostics,
+    #[cfg(target_os = "macos")]
     over_fullscreen: bool,
     #[cfg(target_os = "linux")]
     linux_input: crate::pet_input::linux::InputStatus,
@@ -336,6 +338,8 @@ pub fn get_pet_settings(app: AppHandle, desktop: State<'_, Desktop>) -> PetSetti
         game_mode: crate::game_mode::is_elevated(),
         #[cfg(target_os = "macos")]
         macos_input,
+        #[cfg(target_os = "macos")]
+        macos_input_diagnostics: macos::diagnostics(),
         #[cfg(target_os = "macos")]
         over_fullscreen,
         #[cfg(target_os = "linux")]

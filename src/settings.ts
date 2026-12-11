@@ -151,11 +151,12 @@ async function loadSettings(): Promise<void> {
     return;
   }
   try {
-    const { appVersion, preferences, autostart, gameMode: gameModeEnabled, macosInput, overFullscreen, linuxInput } =
+    const { appVersion, preferences, autostart, gameMode: gameModeEnabled, macosInput, macosInputDiagnostics, overFullscreen, linuxInput } =
       await tauri.core.invoke<PetSettings>('get_pet_settings');
     appVersionLabel.textContent = `当前版本 ${formatVersion(appVersion)}`;
     displayPreferences(preferences, autostart, overFullscreen);
     displayMacosInput(macosInput);
+    displayInputDiagnostics(macosInputDiagnostics);
     gameModeSupported = gameModeEnabled !== undefined;
     gameMode.hidden = !gameModeSupported || settingsTab !== 'advanced';
     gameModeAction.hidden = gameModeEnabled === true;
@@ -199,6 +200,17 @@ function displayMacosInput(state: MacosInputStatus | undefined): void {
   macosInputStatus.textContent = detail;
 }
 
+function displayInputDiagnostics(value:PetSettings['macosInputDiagnostics']):void {
+  const info=document.querySelector<HTMLElement>('#macos-input-diagnostics')!;
+  info.hidden=!value;
+  if(!value)return;
+  const counts=`本次启动已收到：键盘 ${value.keyboardEvents} 次，鼠标 ${value.mouseEvents} 次。`;
+  const hint=value.secureInput===true?'系统安全输入已开启，会阻止全局键盘事件；请退出密码输入框，或检查终端的“安全键盘输入”选项后重试。':
+    value.keyboardEvents===0 && value.mouseEvents>0?'尚未收到键盘事件。请在其他应用输入后刷新；若仍为 0，请重新开启输入监控权限并退出重开桌宠。':
+    '可在其他应用输入几个字，再回这里刷新检测。这里只统计事件数量，不保存输入内容。';
+  info.textContent=counts+hint;
+}
+
 async function updateMacosInput(enabled?: boolean): Promise<void> {
   if (!tauri || macosInputState === undefined) return;
   const refreshing = enabled === undefined;
@@ -212,8 +224,11 @@ async function updateMacosInput(enabled?: boolean): Promise<void> {
     if (refreshing) {
       const settings = await tauri.core.invoke<PetSettings>('get_pet_settings');
       displayMacosInput(settings.macosInput);
+      displayInputDiagnostics(settings.macosInputDiagnostics);
     } else {
       displayMacosInput(await tauri.core.invoke<MacosInputStatus>('set_macos_input', { enabled }));
+      const settings=await tauri.core.invoke<PetSettings>('get_pet_settings');
+      displayInputDiagnostics(settings.macosInputDiagnostics);
       status.hidden = true;
     }
   } catch (error) {
@@ -235,6 +250,7 @@ window.addEventListener('focus', () => {
 macosInputAction.addEventListener('click', () => {
   void updateMacosInput(macosInputState !== 'running');
 });
+document.querySelector('#macos-input-refresh')!.addEventListener('click',()=>void updateMacosInput());
 
 function preferenceFor(input: EventTarget | null): PreferenceChange | undefined {
   if (input === updateModeSelect && isUpdateMode(updateModeSelect.value)) {

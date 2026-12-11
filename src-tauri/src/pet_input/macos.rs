@@ -3,6 +3,7 @@ use std::{
     ffi::{c_void, CStr},
     process::Command,
     ptr::NonNull,
+    sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
 };
 
@@ -20,6 +21,8 @@ use super::{MouseButton, PetAction};
 use crate::desktop::Desktop;
 
 const MOUSE_INTERVAL: Duration = Duration::from_millis(16);
+static KEYBOARD_EVENTS: AtomicU64 = AtomicU64::new(0);
+static MOUSE_EVENTS: AtomicU64 = AtomicU64::new(0);
 const HID_REQUEST_LISTEN_EVENT: u32 = 1;
 const HID_ACCESS_DENIED: u32 = 1;
 const INPUT_MONITORING_SETTINGS: &str =
@@ -54,6 +57,30 @@ pub enum InputStatus {
     NeedsPermission,
     Unavailable,
     Unsupported,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InputDiagnostics {
+    keyboard_events: u64,
+    mouse_events: u64,
+    secure_input: Option<bool>,
+}
+
+pub fn diagnostics() -> InputDiagnostics {
+    let address = unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"IsSecureEventInputEnabled".as_ptr()) };
+    let secure_input = if address.is_null() {
+        None
+    } else {
+        // Carbon's Boolean return type is UInt8, not a Rust bool.
+        let check: unsafe extern "C" fn() -> u8 = unsafe { std::mem::transmute(address) };
+        Some(unsafe { check() } != 0)
+    };
+    InputDiagnostics {
+        keyboard_events: KEYBOARD_EVENTS.load(Ordering::Relaxed),
+        mouse_events: MOUSE_EVENTS.load(Ordering::Relaxed),
+        secure_input,
+    }
 }
 
 // Resolve the permission functions at runtime so the app can still open before macOS 10.15.
@@ -215,6 +242,13 @@ unsafe extern "C" fn tap_callback(
         }
         _ => {
             if let Some(event) = unsafe { event.as_ref() } {
+                // Count event categories only, before pause/focus filtering. Never
+                // keep key codes, typed text, mouse coordinates or event history.
+                if matches!(event_type, CGEventType::KeyDown | CGEventType::KeyUp | CGEventType::FlagsChanged) {
+                    KEYBOARD_EVENTS.fetch_add(1, Ordering::Relaxed);
+                } else if OBSERVED_EVENTS.contains(&event_type) {
+                    MOUSE_EVENTS.fetch_add(1, Ordering::Relaxed);
+                }
                 state.handle(event_type, event);
             }
         }
