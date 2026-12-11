@@ -2,4 +2,6 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent
 
 #partner-reminders,#partner-game-list{position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);padding:5px;border:1px solid #dabbaa;border-radius:10px;background:#fff8ef;white-space:nowrap;box-shadow:0 3px 9px #72504426}
 #partner-reminders button,#partner-game-list button{margin:0 2px}
+#partner-pool{position:absolute;z-index:4;top:5px;left:10%;right:10%;background:#fff6e8;border:1px solid #ba9974;border-radius:11px;padding:6px;text-align:center}
+#partner-pool span{display:block;margin-bottom:3px}#partner-pool button+button{margin-left:4px}
 body.has-unread nav{opacity:1;pointer-events:auto}body.has-unread #open-chat{background:#a64f48;color:#fff;border-color:#a64f48;box-shadow:0 2px 8px #a64f4833}

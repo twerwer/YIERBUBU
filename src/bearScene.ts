@@ -820,8 +820,8 @@ export function drawWorkstation(
   ctx.save();
   ctx.globalAlpha *= opacity;
   drawKeyboard(ctx, pressDepths, character, devicesFacePet, keyboardLayout);
-  drawMouse(ctx, mouse, character === '一二', devicesFacePet, mouseButtons);
   drawDeskDecoration(ctx);
+  drawMouse(ctx, mouse, character === '一二', devicesFacePet, mouseButtons);
   ctx.restore();
 }
 

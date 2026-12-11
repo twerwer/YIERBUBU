@@ -40,6 +40,7 @@ fn main() {
             desktop::set_pet_preference,
             desktop::open_pet_settings,
             desktop::open_duo_window,
+            desktop::open_pool_window,
             desktop::hide_duo_window,
             desktop::set_chat_unread,
             desktop::set_partner_visible,

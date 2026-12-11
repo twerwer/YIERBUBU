@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一二布布 · 双人台球</title></head>
+<body><main>
+  <header><div><small>一二布布 · 双人小游戏</small><h1>双人台球</h1></div><button type="button" id="pool-leave" disabled>退出本局</button></header>
+  <div id="pool-score" aria-label="比分"><span>你</span><strong>0 : 0</strong><span>伙伴</span></div>
+  <p id="pool-turn" role="status">等待双方同意邀请…</p>
+  <canvas id="pool-table" width="984" height="534" tabindex="0" aria-label="台球桌，按住白球往后拉杆，再松手击球"></canvas>
+  <p id="pool-help">按住白球向后拖动，松手击球。进彩球可连打，先打进 4 颗获胜；白球落袋由对方摆球。</p>
+  <p class="keys">键盘：A / D 调方向，↑ / ↓ 调力度，空格击球。</p>
+</main><script type="module" src="/src/pool.ts"></script></body></html>

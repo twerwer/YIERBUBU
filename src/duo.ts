@@ -1,4 +1,5 @@
 import './duo.css';
+import {mountPoolInvite,poolRequestKey,poolViewKey,type PoolRequest,type PoolGame,type PoolCommand,type PoolView} from './poolState';
 import './petSpeech.css';
 import {createReminderCard} from './reminderCard';
 import {createRpsPanel,type RpsCommand,type RpsGame} from './rpsGame';
@@ -39,6 +40,42 @@ const reminderHost=document.createElement('div');reminderHost.className='duo-rem
 const partnerReminderCards=createReminderCard(reminderHost,()=>{},()=>{},replyToReminder);
 let reminderStatus:{text:string;until:number}|undefined;
 let rpsSupported=false, rps:RpsGame|null=null;
+let poolSupported=false,poolGame:PoolGame|null=null,openedPool='';
+const chatPool=mountPoolInvite(el('chat-pool'),actOnPool);
+function syncPool(notice?:string){
+  chatPool(poolGame);
+  writeLocal(poolViewKey,{game:poolGame,offset:serverOffset,notice,connected:profileReady} satisfies PoolView);
+}
+function openPool(){
+  if(tauri){
+    void tauri.core.invoke('open_pool_window').catch(()=>status('无法打开桌面球桌，请更新完整客户端'));
+  }else{
+    const windowRef=window.open('./pool.html','yierbubu-pool');
+    if(!windowRef)status('浏览器拦截了新窗口，请点「打开球桌」');
+  }
+}
+let lastPoolRequest='';
+window.addEventListener('storage',event=>{
+  if(event.key!==poolRequestKey)return;
+  const req=readLocal<PoolRequest|null>(poolRequestKey,null);
+  if(!req||req.id===lastPoolRequest||Date.now()-req.at<0||Date.now()-req.at>4000)return;
+  lastPoolRequest=req.id;actOnPool(req.command);
+});
+function poolBlock():string{
+  if(!profileReady||!peer?.online)return '伙伴尚未在线';
+  if(!poolSupported||peer.poolVersion!==1)return '双方和配对服务更新后可玩';
+  if(!peer.acceptInteractions)return '伙伴开启了免打扰';
+  if(rps&&rps.phase!=='done')return '先结束当前猜拳对局';
+  if(poolGame&&poolGame.phase!=='done')return '已有台球对局';
+  return '';
+}
+function actOnPool(command:PoolCommand):boolean{
+  if(command.op==='open'){if(poolGame&&poolGame.phase!=='invite')openPool();return !!poolGame;}
+  if(command.op==='invite'){
+    const reason=poolBlock();if(reason){status(reason);return false;}
+  }else if(!profileReady||command.id!==poolGame?.id)return false;
+  send({type:'game',game:'pool',...command});return true;
+}
 let rpsNotice:{text:string;until:number}|undefined;
 const chatRps=createRpsPanel(el('chat-rps'),actOnRps);
 const dailySyncMs=10_000;
@@ -55,7 +92,7 @@ let partnerVisible=false,partnerWindowPending=false,lastDesktopRequest='',partne
 function syncDesktopPair(){
   if(!tauri)return;
   const visible=room && !!peer;
-  writeLocal(duoKeys.view,{at:Date.now(),me:{...me,dailyInput:undefined},peer:visible && peer?{...peer,dailyInput:undefined}:null,serverOffset,reactions:[...reactions.values()],bubbles:[...chatBubbles].map(([from,message])=>({from,...message})),unread:currentUnread(),reminderSupported,reminderStatus,rps,rpsSupported,rpsNotice} satisfies DesktopPairView);
+  writeLocal(duoKeys.view,{at:Date.now(),me:{...me,dailyInput:undefined},peer:visible && peer?{...peer,dailyInput:undefined}:null,serverOffset,reactions:[...reactions.values()],bubbles:[...chatBubbles].map(([from,message])=>({from,...message})),unread:currentUnread(),reminderSupported,reminderStatus,rps,rpsSupported,rpsNotice,poolSupported} satisfies DesktopPairView);
   if(visible!==partnerVisible && !partnerWindowPending && Date.now()>=partnerRetryAt){
     partnerWindowPending=true;
     void tauri.core.invoke('set_partner_visible',{visible}).then(()=>{partnerVisible=visible;}).catch(()=>{
@@ -221,7 +258,10 @@ gameLaunch.textContent = '剪刀石头布';
 gameLaunch.addEventListener('click', () => {
   if(actOnRps({op:'invite'}))setActionsOpen(false);
 });
-actionList.append(gameTitle,gameLaunch);
+const poolLaunch=document.createElement('button');
+poolLaunch.id='launch-pool';poolLaunch.type='button';poolLaunch.textContent='双人台球';
+poolLaunch.onclick=()=>{if(actOnPool({op:'invite'}))setActionsOpen(false);};
+actionList.append(gameTitle,gameLaunch,poolLaunch);
 const reminderButtons = new Map<PartnerReminderKind,HTMLButtonElement>();
 const reminderTitle = document.createElement('h3');
 reminderTitle.textContent = '提醒伙伴';
@@ -289,6 +329,7 @@ function refreshControls(){
   button('send').disabled ||= peerMode!=='work';
   const gameReason=rpsBlock();
   gameLaunch.disabled=!!gameReason;gameLaunch.title=gameReason;
+  const poolReason=poolBlock();poolLaunch.disabled=!!poolReason;poolLaunch.title=poolReason;
   const reason=reminderBlock();
   for(const control of reminderButtons.values()){control.disabled=!!reason;control.title=reason;}
   const peerStatus=peer?(peer.online?'在线 · '+presenceLabels[peerMode]:'暂时离线'):'尚未配对';
@@ -310,6 +351,7 @@ function resetRoom(reason='未配对'){
   room=false;waiting=false;peer=null;reactions.clear();lastInteractionAt=0;lastDaily='';reminderStatus=undefined;
   incomingReminders.clear();partnerReminderCards.clearPartners();
   rps=null;rpsNotice=undefined;chatRps(null,0);
+  poolGame=null;syncPool();
   if(tauri)writeLocal(duoKeys.partnerReminder,null);
   clearChat();
   el('invitation').hidden=true;input('room-code').value='';
@@ -328,7 +370,7 @@ function connect(){
   el('connection-status').textContent='正在连接…';
   ws.addEventListener('open',()=>{
     if(socket!==ws || stopped)return;
-    send({type:'hello',interactionVersion:2,reminderVersion:1,reminderReplyVersion:1,rpsVersion:1,token:identity?.token,name:nickname.value,character:character.value,acceptInteractions:receive.checked});
+    send({type:'hello',interactionVersion:2,reminderVersion:1,reminderReplyVersion:1,rpsVersion:1,poolVersion:1,token:identity?.token,name:nickname.value,character:character.value,acceptInteractions:receive.checked});
   });
   ws.addEventListener('message',e=>{
     if(socket!==ws)return;
@@ -336,7 +378,7 @@ function connect(){
     if(typeof m.serverTime==='number')serverOffset=m.serverTime-Date.now();
     if(m.type==='pong' && typeof m.sentAt==='number')serverOffset=m.serverTime-(m.sentAt+Date.now())/2;
     if(m.type==='welcome'){
-      resetRoom();me=m.me;interactionVersion=m.interactionVersion===2?2:1;profileReady=true;dailyInputSupported=m.dailyInputVersion===1;reminderSupported=m.reminderVersion===1;rpsSupported=m.rpsVersion===1;lastReminderAt=0;
+      resetRoom();me=m.me;interactionVersion=m.interactionVersion===2?2:1;profileReady=true;dailyInputSupported=m.dailyInputVersion===1;reminderSupported=m.reminderVersion===1;rpsSupported=m.rpsVersion===1;poolSupported=m.poolVersion===1;lastReminderAt=0;
       reminderReplySupported=m.reminderReplyVersion===1;
       connectionIdentity={endpoint:url.href,token:m.token};
       try{sessionStorage.setItem(sessionKey,JSON.stringify(connectionIdentity));}catch{/* In-memory reconnect still works. */}
@@ -384,6 +426,15 @@ function connect(){
         if(pendingChat && pendingChat.text===m.text){if(chatText.value===pendingChat.draft){chatText.value='';updateChatCount();}pendingChat=null;}
         status('已发送，消息显示在你的人物气泡上');
       }else status('小伙伴发来了一句话');
+    } else if(m.type==='pool'){
+      if(m.me!==me.id||m.other!==peer?.id||typeof m.id!=='string'||!['invite','play','done'].includes(m.phase))return;
+      poolGame=m as PoolGame;syncPool();
+      if(m.phase==='invite')status(m.incoming?'伙伴邀请你打台球':'台球邀请已发送');
+      if(m.phase==='play'&&openedPool!==m.id){
+        openedPool=m.id;openPool();
+      }
+    } else if(m.type==='poolClosed'){
+      if(poolGame?.id===m.id){poolGame=null;syncPool(m.reason);if(m.reason)status(m.reason);}
     } else if(m.type==='rps'){
       if(typeof m.id!=='string' || !['invite','pick','reveal','done'].includes(m.phase))return;
       rps=m as RpsGame;rpsNotice=undefined;
@@ -436,7 +487,7 @@ function connect(){
   ws.addEventListener('close',e=>{
     if(socket!==ws)return;
     rps=null;chatRps(null,0);
-    profileReady=false;me.online=false;if(peer)peer.online=false;reactions.clear();clearChat();renderComparison();
+    profileReady=false;syncPool();me.online=false;if(peer)peer.online=false;reactions.clear();clearChat();renderComparison();
     if(e.code===1008 && e.reason!=='session already connected'){
       stopped=true;el('connection-status').textContent='连接被拒绝，请重新连接';
     }else el('connection-status').textContent=stopped?'连接已暂停，配对不变':'连接中断，3 秒后自动重连';
@@ -525,6 +576,7 @@ function rpsBlock():string {
   if(!rpsSupported || peer.rpsVersion!==1)return '双方和配对服务更新后可玩';
   if(!peer.acceptInteractions)return '伙伴开启了免打扰';
   if(rps && rps.phase!=='done')return '已有一局在进行';
+  if(poolGame&&poolGame.phase!=='done')return '先结束当前台球对局';
   return '';
 }
 function actOnRps(command:RpsCommand):boolean {
@@ -604,7 +656,7 @@ function frame(time:number){
   el('self-state').textContent=describe(me);
   el('peer-state').textContent=peer?(peer.online?describe(peer):'离线'):'未配对';
 }
-preloadStickers();refreshControls();renderHistory();requestAnimationFrame(frame);
+preloadStickers();refreshControls();renderHistory();syncPool();requestAnimationFrame(frame);
 if(compactPanel){
   document.body.classList.add('compact-panel');
   const initialMode=new URLSearchParams(location.search).get('panel')==='chat'?'chat':'room';

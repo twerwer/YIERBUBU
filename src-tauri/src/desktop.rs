@@ -612,6 +612,25 @@ fn duo_chat_position(
 }
 
 #[tauri::command]
+pub async fn open_pool_window(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    if window.label() != "duo" {
+        return Err("无效的台球邀请窗口".into());
+    }
+    async_runtime::spawn_blocking(move || -> tauri::Result<()> {
+        let pool = if let Some(pool) = app.get_webview_window("pool") {
+            pool
+        } else {
+            WebviewWindowBuilder::new(&app, "pool", tauri::WebviewUrl::App("pool.html".into()))
+                .title("一二布布 · 双人台球").inner_size(920.0, 650.0)
+                .min_inner_size(560.0, 410.0).center().build()?
+        };
+        pool.unminimize()?;
+        pool.show()?;
+        pool.set_focus()
+    }).await.map_err(|error| error.to_string())?.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn open_duo_window(app: AppHandle, mode: Option<String>) -> Result<(), String> {
     async_runtime::spawn_blocking(move || -> tauri::Result<()> {
         let chat = mode.as_deref() == Some("chat");

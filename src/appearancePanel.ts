@@ -1,6 +1,7 @@
 import './appearancePanel.css';
 import {getAppearance,saveAppearance,defaultAppearance,keyboardThemes,deskDecorations,drawDeskDecoration} from './appearance';
 import {drawKeyboard} from './keyboard';
+import {drawMouse,mouseHomeFor} from './mouse';
 
 export function mountAppearancePanel(root:HTMLElement):void {
   const title=document.createElement('h3');title.textContent='键盘与桌面';
@@ -21,7 +22,8 @@ export function mountAppearancePanel(root:HTMLElement):void {
     canvas.setAttribute('aria-label',keyboardThemes[appearance.keyboardTheme]+'键盘，'+deskDecorations[appearance.decoration]);
     const ctx=canvas.getContext('2d');if(!ctx)return;
     ctx.clearRect(0,0,600,165);ctx.save();ctx.translate(0,-320);
-    drawKeyboard(ctx,new Map(),'一二',false,'87');drawDeskDecoration(ctx);ctx.restore();
+    drawKeyboard(ctx,new Map(),'一二',false,'87');drawDeskDecoration(ctx);
+    drawMouse(ctx,mouseHomeFor('87'),true,false);ctx.restore();
   }
   function save(value:unknown){
     const ok=saveAppearance(value);status.textContent=ok?'已保存到本机':'保存失败，请检查本机存储权限。';

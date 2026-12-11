@@ -1,4 +1,5 @@
 import './partner.css';
+import {mountPoolInvite,poolRequest,subscribePool} from './poolState';
 import { showPetSpeech } from './petSpeech';
 import type { RpsCommand } from './rpsGame';
 import { rpsFrame } from './rpsMotion';
@@ -24,6 +25,17 @@ function showGames(open:boolean){
   gameTrigger.setAttribute('aria-expanded',String(open));
 }
 gameTrigger.onclick=()=>{closeReminders();showGames(gameList.hidden);};
+const showPool=mountPoolInvite(document.querySelector<HTMLElement>('#partner-pool')!,poolRequest);
+subscribePool(state=>showPool(state.game));
+document.querySelector<HTMLButtonElement>('#partner-pool-launch')!.onclick=()=>{
+  showGames(false);
+  const peer=view?.peer;
+  if(!peer?.online||Date.now()-view!.at>8000)shortcutStatus='伙伴尚未在线';
+  else if(!view?.poolSupported||peer.poolVersion!==1)shortcutStatus='双方和配对服务更新后可玩';
+  else if(!peer.acceptInteractions)shortcutStatus='伙伴开启了免打扰';
+  else {poolRequest({op:'invite'});return;}
+  shortcutUntil=Date.now()+3000;
+};
 document.querySelector<HTMLButtonElement>('#partner-rps')!.onclick=()=>{
   showGames(false);gameTrigger.focus({preventScroll:true});
   const peer=view?.peer;

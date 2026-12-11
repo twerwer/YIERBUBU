@@ -30,7 +30,8 @@ if(typeof window!=='undefined')window.addEventListener('storage',event=>{
 export function drawDeskDecoration(ctx:CanvasRenderingContext2D):void {
   const kind=current.decoration;
   if(kind==='none')return;
-  ctx.save();ctx.translate(55,409);ctx.lineWidth=2;ctx.lineJoin='round';ctx.strokeStyle='#715344';
+  // Keep the left-side mouse area free in every keyboard layout and orientation.
+  ctx.save();ctx.translate(565,409);ctx.lineWidth=2;ctx.lineJoin='round';ctx.strokeStyle='#715344';
   ctx.fillStyle='#71534420';ctx.beginPath();ctx.ellipse(0,14,22,5,0,0,Math.PI*2);ctx.fill();
   if(kind==='plant'){
     ctx.strokeStyle='#4f7855';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-35);ctx.stroke();

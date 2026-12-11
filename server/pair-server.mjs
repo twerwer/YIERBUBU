@@ -6,6 +6,7 @@ import {stat} from 'node:fs/promises';
 import {createReadStream,readFileSync,mkdirSync,writeFileSync,renameSync} from 'node:fs';
 import {WebSocket, WebSocketServer} from 'ws';
 import {serveUpdate} from './update-files.mjs';
+import {createPool} from './pool-game.mjs';
 
 const actions = new Set(['wave','heart','dance','yawn','water','tea','boba','noodle','drumstick','stretch','whistle','makeup','nosePick','phone','sleep','fishing',
   'stickerYierZuozhe','stickerYierFadai','stickerYierKaodian','stickerYierXingli','stickerYierBixin','stickerYierDadianna',
@@ -102,12 +103,13 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
     wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws));
   });
   const send=(s,data)=>{if(s?.ws?.readyState===WebSocket.OPEN)s.ws.send(JSON.stringify({...data,serverTime:Date.now()}));};
-  const member=s=>({id:s.id,name:s.name,character:s.character,online:!!s.ws,acceptInteractions:s.acceptInteractions,interactionVersion:s.interactionVersion,reminderVersion:s.reminderVersion,reminderReplyVersion:s.reminderReplyVersion,rpsVersion:s.rpsVersion,state:s.state,dailyInput:s.dailyInput});
+  const member=s=>({id:s.id,name:s.name,character:s.character,online:!!s.ws,acceptInteractions:s.acceptInteractions,interactionVersion:s.interactionVersion,reminderVersion:s.reminderVersion,reminderReplyVersion:s.reminderReplyVersion,rpsVersion:s.rpsVersion,poolVersion:s.poolVersion,state:s.state,dailyInput:s.dailyInput});
   const snapshot=room=>{
     if(!room)return;
     for(const s of room.members)send(s,{type:'room',code:room.code,pending:room.pending?member(room.pending):null,members:room.members.map(member)});
   };
   const error=(s,message)=>send(s,{type:'error',message});
+  const pool=createPool({send,error});
   function closeRps(room, reason) {
     if (!room?.rps) return;
     const game = room.rps;
@@ -150,6 +152,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
     if (m.op === 'invite') {
       if (!peer.acceptInteractions) { error(s, '伙伴开启了免打扰'); return; }
       if (g && g.phase !== 'done') { publishRps(room); return; }
+      if (room.pool && room.pool.phase !== 'done') { error(s, '先结束当前台球对局'); return; }
       if (s.rpsAfter > now) { error(s, '邀请太快，请稍等几秒'); return; }
       s.rpsAfter = now + 5000;
       if (g) clearTimeout(g.timer);
@@ -183,6 +186,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
     const r=s.room;if(!r)return;
     if(confirmed(s)){savePairs(null,r);rememberedSessions-=2;}
     closeRps(r, '配对已解除');
+    pool.close(r, '配对已解除');
     invites.delete(r.code);rooms.delete(r);
     if(r.pending){send(r.pending,{type:'unpaired',reason:'邀请已取消'});r.pending.waiting=null;}
     for(const m of r.members){clearReminders(m.id);m.room=null;m.state=initialState();m.dailyInput=undefined;send(m,{type:'unpaired',reason:'配对已解除'});}
@@ -208,8 +212,9 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
         session.reminderVersion=m.reminderVersion===1?1:undefined;
         session.reminderReplyVersion=m.reminderReplyVersion===1?1:undefined;
         session.rpsVersion=m.rpsVersion===1?1:undefined;
+        session.poolVersion=m.poolVersion===1?1:undefined;
         session.ws=ws;sessions.set(session.token,session);clearTimeout(helloTimer);
-        send(session,{type:'welcome',token:session.token,me:member(session),interactionVersion:2,dailyInputVersion:1,reminderVersion:1,reminderReplyVersion:1,rpsVersion:1,paired:confirmed(session)});snapshot(session.room);
+        send(session,{type:'welcome',token:session.token,me:member(session),interactionVersion:2,dailyInputVersion:1,reminderVersion:1,reminderReplyVersion:1,rpsVersion:1,poolVersion:1,paired:confirmed(session)});snapshot(session.room);pool.connection(session.room);
         if(session.waiting)send(session,{type:'waiting'});
         return;
       }
@@ -272,6 +277,8 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
         s.chatAfter=now+1000;
         const message={type:'chat',id:randomBytes(12).toString('hex'),from:s.id,text,expiresAt:now+12_000};
         for(const x of r.members)send(x,message);
+      } else if(m.type==='game' && m.game==='pool') {
+        pool.handle(s,m);
       } else if(m.type==='game' && m.game==='rps') {
         handleRps(s, m);
       } else if(m.type==='remind') {
@@ -321,6 +328,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
       session.ws=null;session.disconnectedAt=Date.now();session.state=initialState();session.dailyInput=undefined;
       clearReminders(session.id);
       closeRps(session.room, '伙伴暂时离线，小游戏已结束');
+      pool.connection(session.room);
       if(session.waiting){const r=session.waiting;r.pending=null;session.waiting=null;snapshot(r);}
       snapshot(session.room);
     });
@@ -334,7 +342,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
   },15_000);timer.unref();
   return {
     listen:()=>new Promise(resolve=>http.listen(port,host,()=>resolve(http.address()))),
-    close:async()=>{clearInterval(timer);for(const room of rooms)closeRps(room, '');for(const ws of wss.clients)ws.terminate();await new Promise(resolve=>wss.close(resolve));await new Promise(resolve=>http.close(resolve));},
+    close:async()=>{clearInterval(timer);for(const room of rooms){closeRps(room, '');pool.close(room,'');}for(const ws of wss.clients)ws.terminate();await new Promise(resolve=>wss.close(resolve));await new Promise(resolve=>http.close(resolve));},
   };
 }
 
