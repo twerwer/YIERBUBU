@@ -45,20 +45,17 @@ body.compact-panel[data-panel="chat"] #chat-panel {
 #chat-peer-status {display:flex; align-items:center; gap:4px; font-size:11px; color:var(--muted);}
 #chat-peer-status::before {content:""; width:6px; height:6px; border-radius:50%; background:#a38a7e;}
 #chat-peer-status.is-online::before {background:#4e865e; box-shadow:0 0 0 2px #4e865e20;}
+/* 从现有透明贴纸取头部，不引入外部头像请求。 */
 .bear-avatar {
-  --fur:#fffaf0; --rim:#ddc4b3; position:relative; flex:0 0 34px; height:33px; margin-top:3px;
-  border:1px solid var(--rim); border-radius:48% 48% 46% 46%;
-  background:radial-gradient(circle at 31% 48%,#5e3a34 1.4px,transparent 1.8px),
-    radial-gradient(circle at 69% 48%,#5e3a34 1.4px,transparent 1.8px),
-    radial-gradient(ellipse at 50% 65%,#6f4e43 1.6px,transparent 2px),var(--fur);
-  box-shadow:0 2px 5px #77534217; isolation:isolate;
+  flex:0 0 38px; height:38px; border:1px solid #e4c9bd; border-radius:12px;
+  background:#fff1ee url('./assets/stickers/yier/s09_zuozhe/frame_000.png') 50% 92% / 210% auto no-repeat;
+  box-shadow:0 2px 5px #77534217;
 }
-.bear-avatar.is-bubu {--fur:#d6ab86; --rim:#b78b66;}
-.bear-avatar::before,.bear-avatar::after {
-  content:""; width:10px; height:10px; top:-4px; position:absolute; border-radius:50%; z-index:-1;
-  background:#efd0c1; border:2px solid var(--fur); box-shadow:0 -1px 0 var(--rim);
+.bear-avatar.is-bubu {
+  border-color:#ddbb9d; background-color:#f7e6d7;
+  background-image:url('./assets/stickers/bubu/s10_zuozhe/frame_000.png');
+  background-position:50% 91%;
 }
-.bear-avatar::before {left:0;} .bear-avatar::after {right:0;}
 .chat-tools {display:flex; gap:4px; align-items:center;}
 .chat-tools button {font-size:12px; min-height:30px; white-space:nowrap; background:#fffcf7cf; border-color:var(--stroke); border-radius:9px;}
 #chat-today[aria-expanded="true"], #chat-actions[aria-expanded="true"] {background:var(--rose); border-color:#dcb0bf;}

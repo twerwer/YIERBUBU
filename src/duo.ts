@@ -26,7 +26,7 @@ let localAction:{id:string;startedAt:number}|null=null, desktopSource:DesktopDuo
 let lastState='',lastPublish=0,lastFrame=0,lastInteractionAt=0;
 let localTypingCount=0,localTypingAt=0;
 let pendingRoomAction:Record<string,unknown>|null=null;
-let interactionVersion=1,dailyInputSupported=false,lastDaily='';
+let interactionVersion=1,dailyInputSupported=false,lastDaily='',keyProjection=false;
 const dailySyncMs=10_000;
 const compactPanel=!!tauri || new URLSearchParams(location.search).has('panel');
 function showPanel(mode:'room'|'chat',resize=false){
@@ -140,7 +140,7 @@ function renderComparison(){
   if(comparison.hidden)return;
   const day=localDay(Date.now()),own=todayInput(),partner=peer?.online?peer.dailyInput:null;
   const other=partner?.day===day?partner:null;
-  const note=!own?'本机统计由 Windows 桌宠主窗口记录。'
+  const note=!own?'本机统计由 Windows 或 Mac 桌宠记录；Mac 需启用输入监控。'
     :!peer?'配对后就能和伙伴比较。'
     :!peer.online?'伙伴离线，暂未取得对方数据。'
     :!dailyInputSupported?'配对服务升级后可同步统计。'
@@ -465,9 +465,9 @@ function frame(time:number){
   requestAnimationFrame(frame);if(compactPanel || time-lastFrame<33 || document.hidden)return;lastFrame=time;
   ownState();const now=serverNow();
   for(const [id,reaction] of reactions)if(now>reaction.playAt+interactionDurations[reaction.kind])reactions.delete(id);
-  drawDuoMember(selfCtx,{...me,online:true},now,reactions.get(me.id));
+  drawDuoMember(selfCtx,{...me,online:true},now,reactions.get(me.id),{keyProjection});
   const other=peer??{id:'waiting',name:'等待小伙伴',character:me.character==='一二'?'布布':'一二',online:false,acceptInteractions:false,state:freshState()};
-  peerCtx.globalAlpha=other.online?1:0.45;drawDuoMember(peerCtx,other,now,reactions.get(other.id));peerCtx.globalAlpha=1;
+  peerCtx.globalAlpha=other.online?1:0.45;drawDuoMember(peerCtx,other,now,reactions.get(other.id),{keyProjection});peerCtx.globalAlpha=1;
   el('self-name').textContent=`${me.name} · ${me.character}（你）`;
   el('peer-name').textContent=peer?`${peer.name} · ${peer.character}`:'等待小伙伴';
   const describe=(m:DuoMember)=>reactions.get(m.id)?(now<reactions.get(m.id)!.playAt?'互动已排队':'互动中'):m.state.action?(previewActions.find(x=>x.id===m.state.action)?.label??'动作中'):labels[m.state.activity];
@@ -483,7 +483,7 @@ if(compactPanel){
     const current=tauri.window.getCurrentWindow();
     void current.listen<string>('duo-panel-mode',({payload})=>showPanel(payload==='chat'?'chat':'room'));
     void current.listen<string>('duo-chat-side',({payload})=>{document.body.dataset.bubbleSide=payload;});
-    void current.listen<PetPreferences>('pet-preferences',({payload})=>{character.value=payload.character;savePreferences();});
+    void current.listen<PetPreferences>('pet-preferences',({payload})=>{character.value=payload.character;keyProjection=payload.keyProjection;savePreferences();});
   }
 }
 function resumeSavedPair(){
@@ -491,6 +491,7 @@ function resumeSavedPair(){
 }
 if(tauri)void tauri.core.invoke<PetSettings>('get_pet_settings').then(settings=>{
   if(desktop.checked)character.value=settings.preferences.character;
+  keyProjection=settings.preferences.keyProjection;
 }).catch(()=>{/* Use the saved profile if native settings are unavailable. */}).finally(resumeSavedPair);
 else resumeSavedPair();
 for(const tab of document.querySelectorAll<HTMLButtonElement>('[data-panel-tab]'))tab.addEventListener('click',()=>showPanel(tab.dataset.panelTab==='chat'?'chat':'room',true));

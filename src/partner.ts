@@ -9,7 +9,7 @@ const canvas=document.querySelector<HTMLCanvasElement>('#partner-scene')!;
 const ctx=canvas.getContext('2d')!;
 const label=document.querySelector<HTMLElement>('#partner-label')!;
 const bubble=document.querySelector<HTMLElement>('#partner-chat')!;
-let view:DesktopPairView|null=null,lastFrame=0;
+let view:DesktopPairView|null=null,lastFrame=0,keyProjection=false;
 function refresh(){
   view=readLocal<DesktopPairView|null>(duoKeys.view,null);
   const count=view?.peer ? view.unread||0 : 0,control=document.querySelector<HTMLButtonElement>('#open-chat')!;
@@ -25,7 +25,10 @@ function sendInteraction(kind:InteractionKind){
 }
 function openChat(){void tauri?.core.invoke('open_duo_window',{mode:'chat'});}
 if(tauri){
-  const appearance=(preferences:PetPreferences)=>{document.body.style.opacity=String(preferences.opacity/100);};
+  const appearance=(preferences:PetPreferences)=>{
+    document.body.style.opacity=String(preferences.opacity/100);
+    keyProjection=preferences.keyProjection;
+  };
   void tauri.core.invoke<PetSettings>('get_pet_settings').then(settings=>appearance(settings.preferences));
   void tauri.window.getCurrentWindow().listen<PetPreferences>('pet-preferences',({payload})=>appearance(payload));
 }
@@ -60,7 +63,7 @@ function frame(time:number){
   const now=Date.now()+view!.serverOffset,online=peer.online && Date.now()-view!.at<8000;
   const message=view!.bubbles.find(x=>x.from===peer.id && x.expiresAt>now);
   ctx.globalAlpha=online?1:0.5;
-  drawDuoMember(ctx,{...peer,online},now,view!.reactions.find(x=>x.target===peer.id),!message);ctx.globalAlpha=1;
+  drawDuoMember(ctx,{...peer,online},now,view!.reactions.find(x=>x.target===peer.id),{showThought:!message,keyProjection});ctx.globalAlpha=1;
   const caption=`${peer.name} · ${online?'在线':'离线'}`;
   if(label.textContent!==caption)label.textContent=caption;
   bubble.hidden=!message;

@@ -2,7 +2,7 @@
 const codes = [...'QWERTYUIOPASDFGHJKLZXCVBNM'].map(letter => `Key${letter}`);
 export interface PairTyping { typingCount?: number; typingAt?: number; typingBurst?: number }
 
-export function typingTaps(id: string, state: PairTyping, now: number): {code: string; depth: number}[] {
+export function typingTaps(id: string, state: PairTyping, now: number): {code: string; depth: number; at: number}[] {
   if (!state.typingCount || state.typingAt === undefined) return [];
   const burst = Math.min(6, Math.max(0, state.typingBurst ?? 1));
   const elapsed = now - state.typingAt;
@@ -14,7 +14,7 @@ export function typingTaps(id: string, state: PairTyping, now: number): {code: s
     if (age < 0 || age >= 180) continue;
     const sequence = state.typingCount - burst + index;
     const slot = ((seed >>> 0) + (sequence % codes.length) * 17) % codes.length;
-    taps.push({code: codes[slot], depth: Math.sin(Math.PI * age / 180)});
+    taps.push({code: codes[slot], depth: Math.sin(Math.PI * age / 180), at: state.typingAt+index*45});
   }
   return taps;
 }

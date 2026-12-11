@@ -7,7 +7,7 @@ use std::{
 };
 
 use tao::keyboard::KeyCode;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use windows::{
     core::{w, PCWSTR},
     Win32::{
@@ -38,13 +38,12 @@ use windows::{
     },
 };
 
-use super::{MouseButton, PetAction};
+use super::{InputTotals, MouseButton, PetAction, TOTALS_INTERVAL_MS};
 use crate::desktop::Desktop;
 
 const MOUSE_INTERVAL: Duration = Duration::from_millis(16);
 const MOUSE_TIMER: usize = 1;
 const TOTALS_TIMER: usize = 2;
-const TOTALS_INTERVAL_MS: u32 = 1_000;
 const MOUSE_ACTIVATE: u32 = RI_MOUSE_LEFT_BUTTON_DOWN
     | RI_MOUSE_RIGHT_BUTTON_DOWN
     | RI_MOUSE_MIDDLE_BUTTON_DOWN
@@ -153,13 +152,6 @@ impl PetInput {
     }
 }
 
-// Count distinct physical presses and path lengths. No key identities are emitted or persisted by statistics.
-#[derive(Clone, Default, serde::Serialize)]
-struct InputTotals {
-    keys: u32,
-    movement: f64,
-}
-
 #[derive(Default)]
 struct InputCounter {
     held: HashSet<(usize, u32)>,
@@ -170,7 +162,7 @@ impl InputCounter {
     fn key(&mut self, device: usize, scancode: u32, down: bool) {
         if down {
             if self.held.insert((device, scancode)) {
-                self.totals.keys += 1;
+                self.totals.press();
             }
         } else {
             self.held.remove(&(device, scancode));
@@ -178,7 +170,7 @@ impl InputCounter {
     }
 
     fn mouse(&mut self, dx: f64, dy: f64) {
-        self.totals.movement += dx.hypot(dy);
+        self.totals.move_by(dx, dy);
     }
 }
 
@@ -249,7 +241,7 @@ impl InputState {
                 WM_TIMER if message.wParam.0 == TOTALS_TIMER => {
                     if !desktop.input_enabled() { self.counter.held.clear(); }
                     let totals = std::mem::take(&mut self.counter.totals);
-                    let _ = self.app.emit_to("main", "pet-input-totals", totals);
+                    totals.emit(&self.app);
                 }
                 WM_TIMER if message.wParam.0 == MOUSE_TIMER && self.mouse_timer => {
                     if desktop.input_enabled() {

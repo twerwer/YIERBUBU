@@ -9,7 +9,7 @@ test('typing chooses varied anonymous letters, consistent across both views',()=
     const state={typingCount:count,typingAt:1000,typingBurst:1};
     const taps=typingTaps('partner',state,1090);
     assert.deepEqual(taps,typingTaps('partner',state,1090));
-    assert.match(taps[0].code,/^Key[A-Z]$/);assert.equal(taps[0].depth,1);keys.add(taps[0].code);
+    assert.equal(taps[0].at,1000);assert.match(taps[0].code,/^Key[A-Z]$/);assert.equal(taps[0].depth,1);keys.add(taps[0].code);
   }
   assert.equal(keys.size,26);
 });

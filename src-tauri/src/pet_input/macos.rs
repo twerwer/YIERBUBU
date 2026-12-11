@@ -3,7 +3,10 @@ use std::{
     ffi::{c_void, CStr},
     process::Command,
     ptr::NonNull,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
     time::{Duration, Instant},
 };
 
@@ -15,9 +18,9 @@ use objc2_core_graphics::{
     CGEventTapPlacement, CGEventTapProxy, CGEventType,
 };
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::{async_runtime, AppHandle, Manager};
 
-use super::{MouseButton, PetAction};
+use super::{InputTotals, MouseButton, PetAction, TOTALS_INTERVAL_MS};
 use crate::desktop::Desktop;
 
 const MOUSE_INTERVAL: Duration = Duration::from_millis(16);
@@ -156,7 +159,8 @@ pub fn stop() -> bool {
 struct EventTap {
     port: CFRetained<CFMachPort>,
     source: CFRetained<CFRunLoopSource>,
-    _state: Box<CallbackState>,
+    state: Box<CallbackState>,
+    totals_task: Option<async_runtime::JoinHandle<()>>,
 }
 
 impl EventTap {
@@ -166,6 +170,7 @@ impl EventTap {
             app,
             mouse_delta: Cell::new((0.0, 0.0)),
             last_mouse: Cell::new(None),
+            totals: Arc::new(Mutex::new(InputTotals::default())),
         });
         let mask = OBSERVED_EVENTS
             .iter()
@@ -186,14 +191,27 @@ impl EventTap {
             port.invalidate();
             return None;
         };
-        let tap = Self {
+        let mut tap = Self {
             port,
             source,
-            _state: state,
+            state,
+            totals_task: None,
         };
         run_loop.add_source(Some(&tap.source), unsafe { kCFRunLoopCommonModes });
         CGEvent::tap_enable(&tap.port, true);
-        CGEvent::tap_is_enabled(&tap.port).then_some(tap)
+        if !CGEvent::tap_is_enabled(&tap.port) {
+            return None;
+        }
+        let totals = Arc::clone(&tap.state.totals);
+        let app = tap.state.app.clone();
+        tap.totals_task = Some(async_runtime::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_millis(u64::from(TOTALS_INTERVAL_MS))).await;
+                let batch = std::mem::take(&mut *totals.lock().unwrap());
+                batch.emit(&app);
+            }
+        }));
+        Some(tap)
     }
 }
 
@@ -201,6 +219,11 @@ impl Drop for EventTap {
     fn drop(&mut self) {
         self.source.invalidate();
         self.port.invalidate();
+        if let Some(task) = self.totals_task.take() {
+            task.abort();
+            let batch = std::mem::take(&mut *self.state.totals.lock().unwrap());
+            batch.emit(&self.state.app);
+        }
     }
 }
 
@@ -260,6 +283,7 @@ struct CallbackState {
     app: AppHandle,
     mouse_delta: Cell<(f64, f64)>,
     last_mouse: Cell<Option<Instant>>,
+    totals: Arc<Mutex<InputTotals>>,
 }
 
 impl CallbackState {
@@ -276,13 +300,11 @@ impl CallbackState {
             | CGEventType::LeftMouseDragged
             | CGEventType::RightMouseDragged
             | CGEventType::OtherMouseDragged => {
-                let (dx, dy) = self.mouse_delta.get();
-                self.mouse_delta.set((
-                    dx + CGEvent::integer_value_field(Some(event), CGEventField::MouseEventDeltaX)
-                        as f64,
-                    dy + CGEvent::integer_value_field(Some(event), CGEventField::MouseEventDeltaY)
-                        as f64,
-                ));
+                let dx = CGEvent::integer_value_field(Some(event), CGEventField::MouseEventDeltaX) as f64;
+                let dy = CGEvent::integer_value_field(Some(event), CGEventField::MouseEventDeltaY) as f64;
+                self.totals.lock().unwrap().move_by(dx, dy);
+                let (pending_x, pending_y) = self.mouse_delta.get();
+                self.mouse_delta.set((pending_x + dx, pending_y + dy));
                 let now = Instant::now();
                 if self
                     .last_mouse
@@ -321,6 +343,14 @@ impl CallbackState {
             return;
         }
         let key = CGEvent::integer_value_field(Some(event), CGEventField::KeyboardEventKeycode);
+        let modifier = if event_type == CGEventType::FlagsChanged {
+            modifier_pressed(key, CGEvent::flags(Some(event)))
+        } else {
+            None
+        };
+        if counts_as_press(event_type, key, modifier) {
+            self.totals.lock().unwrap().press();
+        }
         let Some(code) = key_code(key) else {
             if event_type != CGEventType::KeyUp {
                 PetAction::Activity.emit(&self.app);
@@ -337,8 +367,7 @@ impl CallbackState {
                 .emit(&self.app);
                 false
             } else {
-                let flags = CGEvent::flags(Some(event));
-                match modifier_pressed(key, flags) {
+                match modifier {
                     Some(pressed) => pressed,
                     None => return,
                 }
@@ -363,6 +392,12 @@ impl CallbackState {
         self.mouse_delta.set((0.0, 0.0));
         self.last_mouse.set(None);
     }
+}
+
+// Key repeats are already removed by the event handler. Caps Lock reports a toggle.
+fn counts_as_press(event_type: CGEventType, key: i64, modifier: Option<bool>) -> bool {
+    event_type == CGEventType::KeyDown
+        || (event_type == CGEventType::FlagsChanged && (key_code(key) == Some("CapsLock") || modifier == Some(true)))
 }
 
 fn mouse_button(event_type: CGEventType, event: &CGEvent) -> Option<MouseButton> {
@@ -509,4 +544,19 @@ fn key_code(key: i64) -> Option<&'static str> {
         0x7e => "ArrowUp",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn macos_input_counts_press_and_modifier_down_only() {
+        assert!(counts_as_press(CGEventType::KeyDown, 0x7f, None));
+        assert!(!counts_as_press(CGEventType::KeyUp, 0x00, None));
+        assert!(counts_as_press(CGEventType::FlagsChanged, 0x38, Some(true)));
+        assert!(!counts_as_press(CGEventType::FlagsChanged, 0x38, Some(false)));
+        assert!(counts_as_press(CGEventType::FlagsChanged, 0x39, None));
+        assert!(!counts_as_press(CGEventType::FlagsChanged, 0x7f, None));
+    }
 }

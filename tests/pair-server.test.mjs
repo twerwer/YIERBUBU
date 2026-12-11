@@ -67,6 +67,14 @@ test('typing counts batch presses without forwarding key values or trusting clie
   assert.equal((await b.wait(m=>m.type==='room')).members.find(x=>x.id===a.welcome.me.id).state.typingCount,undefined);
 });
 
+test('pairing never relays the local projection setting',async t=>{
+  const {a,b}=await fixture(t);await pair(a,b);b.clear();
+  a.send({type:'state',activity:'typing',typingCount:8,keyProjection:true,code:'PRIVATE_KEY'});
+  const state=(await b.wait(m=>m.type==='room')).members.find(x=>x.id===a.welcome.me.id).state;
+  assert.equal(state.typingCount,8);
+  assert.equal(Object.hasOwn(state,'keyProjection'),false);
+  assert.equal(Object.hasOwn(state,'code'),false);
+});
 test('chat is echoed to both partners with authoritative sender and expires after 12 seconds',async t=>{
   const {a,b,url}=await fixture(t);await pair(a,b);const outsider=await client(url);
   a.send({type:'chat',from:b.welcome.me.id,text:'  你好呀\n<script>alert(1)</script>\u0000  '});

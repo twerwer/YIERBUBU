@@ -38,6 +38,8 @@ jobs:
           binary=src-tauri/target/universal-apple-darwin/release/bundle/macos/YIERBUBU.app/Contents/MacOS/yierbubu
           lipo "$binary" -verify_arch arm64 x86_64
           codesign --verify --deep --strict "${binary%/Contents/MacOS/yierbubu}"
+      - name: Test macOS input totals
+        run: cargo test --manifest-path src-tauri/Cargo.toml --release --locked --features custom-protocol --target x86_64-apple-darwin pet_input::macos::tests::macos_input_counts_press_and_modifier_down_only
       - name: Archive universal app for updater signing
         shell: bash
         run: |
