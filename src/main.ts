@@ -47,6 +47,7 @@ import { lifePoseAt } from './lifeMotion';
 import { newAttention, stepAttention } from './attentionMotion';
 import { drawChatter, newChatter, sayChatter, type ChatterContext } from './chatter';
 import { readLocal, writeLocal } from './companion';
+import { recordDailyInput, type InputTotals } from './dailyInput';
 import { duoKeys, interactionDurations, type DuoInteraction, type DesktopPairView } from './duoTypes';
 
 const contactProgress = 0.75;
@@ -1767,6 +1768,7 @@ async function startBearScene(
       windowVisible = payload;
       syncVisibility();
     });
+    void petWindow.listen<InputTotals>('pet-input-totals', ({ payload }) => recordDailyInput(payload));
     void petWindow.listen<PetAction>('pet-input', ({ payload }) => {
       if (payload.kind === 'reset') nativeMouse = false;
       if (!inputEnabled || isHidden() || exitStartedAt !== null) return;

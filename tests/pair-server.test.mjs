@@ -207,3 +207,35 @@ test('production HTTP and WebSocket share one port without exposing server files
   assert.deepEqual(await (await fetch(base+'/health')).json(),{ok:true});
   const a=await client(base.replace('http:','ws:')+'/pair');assert.ok(a.welcome.token);
 });
+
+test('today input is private before pairing, contains totals only, and can be withdrawn',async t=>{
+  const {a,b,url}=await fixture(t);
+  const day=new Date().toISOString().slice(0,10), totals={day,keys:21,movement:456};
+  assert.equal(a.welcome.dailyInputVersion,1);
+  a.send({type:'dailyInput',totals});
+  a.send({type:'ping',sentAt:501});await a.wait(m=>m.type==='pong'&&m.sentAt===501);
+  a.clear();b.clear();
+  await pair(a,b);
+  assert.equal((await b.wait(m=>m.type==='room')).members.some(m=>m.dailyInput),false);
+  b.clear();a.clear();
+  const outsider=await client(url);
+  a.send({type:'dailyInput',totals:{...totals,codes:['PRIVATE_KEY'],x:900,y:700}});
+  const snapshot=await b.wait(m=>m.type==='room'&&m.members.some(x=>x.dailyInput));
+  assert.deepEqual(snapshot.members.find(x=>x.id===a.welcome.me.id).dailyInput,totals);
+  assert.equal(JSON.stringify(snapshot).includes('PRIVATE_KEY'),false);
+  outsider.send({type:'ping',sentAt:502});await outsider.wait(m=>m.type==='pong');
+  assert.equal(outsider.messages.some(m=>m.type==='room'),false);
+  a.send({type:'dailyInput',totals:{...totals,keys:-1}});
+  a.send({type:'dailyInput',totals:{...totals,day:'2026-02-30'}});
+  a.send({type:'ping',sentAt:503});await a.wait(m=>m.type==='pong'&&m.sentAt===503);
+  b.clear();
+  a.send({type:'profile',name:'一二'});assert.deepEqual((await b.wait(m=>m.type==='room')).members.find(x=>x.id===a.welcome.me.id).dailyInput,totals);
+  b.clear();
+  a.send({type:'dailyInput',totals:null});
+  assert.equal((await b.wait(m=>m.type==='room')).members.some(m=>m.dailyInput),false);
+  b.clear();
+  a.send({type:'dailyInput',totals});await b.wait(m=>m.type==='room'&&m.members.some(x=>x.dailyInput));
+  a.ws.close();await once(a.ws,'close');
+  const offline=await b.wait(m=>m.type==='room'&&m.members.some(x=>!x.online));
+  assert.equal(offline.members.some(m=>m.dailyInput),false);
+});

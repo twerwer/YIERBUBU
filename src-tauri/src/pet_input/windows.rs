@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     io,
     sync::{mpsc, Mutex},
     thread::{self, JoinHandle},
@@ -7,7 +7,7 @@ use std::{
 };
 
 use tao::keyboard::KeyCode;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use windows::{
     core::{w, PCWSTR},
     Win32::{
@@ -43,6 +43,8 @@ use crate::desktop::Desktop;
 
 const MOUSE_INTERVAL: Duration = Duration::from_millis(16);
 const MOUSE_TIMER: usize = 1;
+const TOTALS_TIMER: usize = 2;
+const TOTALS_INTERVAL_MS: u32 = 1_000;
 const MOUSE_ACTIVATE: u32 = RI_MOUSE_LEFT_BUTTON_DOWN
     | RI_MOUSE_RIGHT_BUTTON_DOWN
     | RI_MOUSE_MIDDLE_BUTTON_DOWN
@@ -151,6 +153,35 @@ impl PetInput {
     }
 }
 
+// Count distinct physical presses and path lengths. No key identities are emitted or persisted by statistics.
+#[derive(Clone, Default, serde::Serialize)]
+struct InputTotals {
+    keys: u32,
+    movement: f64,
+}
+
+#[derive(Default)]
+struct InputCounter {
+    held: HashSet<(usize, u32)>,
+    totals: InputTotals,
+}
+
+impl InputCounter {
+    fn key(&mut self, device: usize, scancode: u32, down: bool) {
+        if down {
+            if self.held.insert((device, scancode)) {
+                self.totals.keys += 1;
+            }
+        } else {
+            self.held.remove(&(device, scancode));
+        }
+    }
+
+    fn mouse(&mut self, dx: f64, dy: f64) {
+        self.totals.movement += dx.hypot(dy);
+    }
+}
+
 struct InputState {
     app: AppHandle,
     window: HWND,
@@ -158,6 +189,7 @@ struct InputState {
     last_mouse: Option<Instant>,
     mouse_timer: bool,
     absolute_positions: HashMap<usize, (i32, i32)>,
+    counter: InputCounter,
 }
 
 impl InputState {
@@ -169,10 +201,12 @@ impl InputState {
             last_mouse: None,
             mouse_timer: false,
             absolute_positions: HashMap::new(),
+            counter: InputCounter::default(),
         }
     }
 
     fn run(&mut self, desktop: &Desktop) {
+        let _ = unsafe { SetTimer(Some(self.window), TOTALS_TIMER, TOTALS_INTERVAL_MS, None) };
         let mut message = MSG::default();
         loop {
             let result = unsafe { GetMessageW(&mut message, None, 0, 0) }.0;
@@ -193,6 +227,7 @@ impl InputState {
                         self.handle_raw_input(HRAWINPUT(message.lParam.0 as _), background);
                     } else {
                         self.reset_mouse();
+                        self.counter.held.clear();
                     }
                     if !background {
                         // Foreground Raw Input messages require DefWindowProcW for cleanup.
@@ -208,7 +243,13 @@ impl InputState {
                 }
                 WM_INPUT_DEVICE_CHANGE if message.wParam.0 == GIDC_REMOVAL as usize => {
                     self.reset_mouse();
+                    self.counter.held.retain(|(device, _)| *device != message.lParam.0 as usize);
                     self.send(PetAction::Reset);
+                }
+                WM_TIMER if message.wParam.0 == TOTALS_TIMER => {
+                    if !desktop.input_enabled() { self.counter.held.clear(); }
+                    let totals = std::mem::take(&mut self.counter.totals);
+                    let _ = self.app.emit_to("main", "pet-input-totals", totals);
                 }
                 WM_TIMER if message.wParam.0 == MOUSE_TIMER && self.mouse_timer => {
                     if desktop.input_enabled() {
@@ -241,7 +282,7 @@ impl InputState {
         }
         match data.header.dwType {
             kind if kind == RIM_TYPEKEYBOARD.0 => {
-                self.handle_key(unsafe { data.data.keyboard }, background);
+                self.handle_key(data.header.hDevice.0 as usize, unsafe { data.data.keyboard }, background);
             }
             kind if kind == RIM_TYPEMOUSE.0 => {
                 self.handle_mouse(data.header.hDevice.0 as usize, unsafe { data.data.mouse });
@@ -250,12 +291,8 @@ impl InputState {
         }
     }
 
-    fn handle_key(&self, key: RAWKEYBOARD, background: bool) {
+    fn handle_key(&mut self, device: usize, key: RAWKEYBOARD, background: bool) {
         let down = u32::from(key.Flags) & RI_KEY_BREAK == 0;
-        // The DOM handles foreground presses. A release can finish a background hold.
-        if down && !background {
-            return;
-        }
         // Windows can report a fake key when a keyboard's input buffer overflows.
         if key.MakeCode == 0xff || key.VKey == 0xff {
             return;
@@ -300,6 +337,12 @@ impl InputState {
             // Shift with a numpad key can insert a fake Shift event with the numpad scan code.
             return;
         }
+        // Count before the foreground animation filter; the DOM never adds to totals.
+        let identity = if scancode == 0 { 0x1_0000 | u32::from(key.VKey) } else { scancode };
+        self.counter.key(device, identity, down);
+        if down && !background {
+            return;
+        }
         let code = match code {
             KeyCode::SuperLeft => "MetaLeft".into(),
             KeyCode::SuperRight => "MetaRight".into(),
@@ -317,6 +360,7 @@ impl InputState {
     fn handle_mouse(&mut self, device: usize, mouse: RAWMOUSE) {
         let flags = u32::from(unsafe { mouse.Anonymous.Anonymous.usButtonFlags });
         let (dx, dy) = self.mouse_movement(device, &mouse);
+        self.counter.mouse(dx, dy);
         self.mouse_delta.0 += dx;
         self.mouse_delta.1 += dy;
 
@@ -399,5 +443,25 @@ impl InputState {
         if std::mem::take(&mut self.mouse_timer) {
             let _ = unsafe { KillTimer(Some(self.window), MOUSE_TIMER) };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_totals_ignore_repeat_and_keep_reversed_motion() {
+        let mut count = InputCounter::default();
+        count.key(1, 30, true);
+        count.key(1, 30, true);
+        count.key(2, 30, true);
+        count.key(1, 30, false);
+        count.key(1, 30, true);
+        count.mouse(3.0, 4.0);
+        count.mouse(-3.0, -4.0);
+        assert_eq!(count.totals.keys, 3);
+        assert_eq!(count.totals.movement, 10.0);
+        assert_eq!(serde_json::to_value(&count.totals).unwrap(), serde_json::json!({"keys":3,"movement":10.0}));
     }
 }

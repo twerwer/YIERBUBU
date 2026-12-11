@@ -37,14 +37,16 @@ jobs:
         run: |
           binary=src-tauri/target/universal-apple-darwin/release/bundle/macos/YIERBUBU.app/Contents/MacOS/yierbubu
           lipo "$binary" -verify_arch arm64 x86_64
-      - name: Bundle DMG
-        run: npx tauri bundle --bundles dmg --target universal-apple-darwin || npx tauri bundle --bundles dmg --target universal-apple-darwin
+          codesign --verify --deep --strict "${binary%/Contents/MacOS/yierbubu}"
       - name: Archive universal app for updater signing
         shell: bash
         run: |
           version=$(node -p "require('./package.json').version")
           cd src-tauri/target/universal-apple-darwin/release/bundle/macos
-          COPYFILE_DISABLE=1 tar -czf "YIERBUBU_${version}_universal.app.tar.gz" YIERBUBU.app
+          mkdir -p "$RUNNER_TEMP/yierbubu-updater"
+          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/yierbubu-updater/YIERBUBU_${version}_universal.app.tar.gz" YIERBUBU.app
+      - name: Bundle DMG
+        run: npx tauri bundle --bundles dmg --target universal-apple-darwin || npx tauri bundle --bundles dmg --target universal-apple-darwin
       - name: Checksum
         run: |
           cd src-tauri/target/universal-apple-darwin/release/bundle/dmg
@@ -55,5 +57,5 @@ jobs:
           path: |
             src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
             src-tauri/target/universal-apple-darwin/release/bundle/dmg/SHA256SUMS-macos.txt
-            src-tauri/target/universal-apple-darwin/release/bundle/macos/YIERBUBU_*.app.tar.gz
+            ${{ runner.temp }}/yierbubu-updater/YIERBUBU_*.app.tar.gz
           if-no-files-found: error

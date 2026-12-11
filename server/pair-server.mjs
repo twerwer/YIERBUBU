@@ -16,6 +16,17 @@ export const interactionMs=Object.fromEntries(Object.entries(partnerActions).map
 const basic=new Set(['pet','poke','heart']);
 const graceMs=120_000, inviteMs=600_000;
 const cleanName = name => typeof name === 'string' ? name.trim().slice(0,20) || '小伙伴' : '小伙伴';
+const dayMs=86_400_000;
+function sanitizeDailyInput(value,now=Date.now()){
+  if(typeof value?.day!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(value.day) ||
+      !Number.isSafeInteger(value.keys) || value.keys<0 || value.keys>100_000_000 ||
+      !Number.isSafeInteger(value.movement) || value.movement<0 || value.movement>100_000_000_000)return;
+  const start=Date.parse(value.day);
+  // Reject unrelated dates without assuming UTC midnight for the client.
+  if(!Number.isFinite(start) || new Date(start).toISOString().slice(0,10)!==value.day || Math.abs(start-now)>2*dayMs)return;
+  const {day,keys,movement}=value;
+  return {day,keys,movement};
+}
 const initialState = () => ({activity:'idle',action:null,startedAt:0,busyUntil:0});
 
 export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClients=200,staticRoot,pairFile,updateRoot}={}) {
@@ -86,7 +97,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
     wss.handleUpgrade(req,socket,head,ws=>wss.emit('connection',ws));
   });
   const send=(s,data)=>{if(s?.ws?.readyState===WebSocket.OPEN)s.ws.send(JSON.stringify({...data,serverTime:Date.now()}));};
-  const member=s=>({id:s.id,name:s.name,character:s.character,online:!!s.ws,acceptInteractions:s.acceptInteractions,interactionVersion:s.interactionVersion,state:s.state});
+  const member=s=>({id:s.id,name:s.name,character:s.character,online:!!s.ws,acceptInteractions:s.acceptInteractions,interactionVersion:s.interactionVersion,state:s.state,dailyInput:s.dailyInput});
   const snapshot=room=>{
     if(!room)return;
     for(const s of room.members)send(s,{type:'room',code:room.code,pending:room.pending?member(room.pending):null,members:room.members.map(member)});
@@ -98,7 +109,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
     if(confirmed(s)){savePairs(null,r);rememberedSessions-=2;}
     invites.delete(r.code);rooms.delete(r);
     if(r.pending){send(r.pending,{type:'unpaired',reason:'邀请已取消'});r.pending.waiting=null;}
-    for(const m of r.members){m.room=null;m.state=initialState();send(m,{type:'unpaired',reason:'配对已解除'});}
+    for(const m of r.members){m.room=null;m.state=initialState();m.dailyInput=undefined;send(m,{type:'unpaired',reason:'配对已解除'});}
   }
   wss.on('connection',ws=>{
     let session=null, count=0, bucket=Date.now();
@@ -119,7 +130,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
         if(typeof m.acceptInteractions==='boolean')session.acceptInteractions=m.acceptInteractions;
         session.interactionVersion=m.interactionVersion===2?2:1;
         session.ws=ws;sessions.set(session.token,session);clearTimeout(helloTimer);
-        send(session,{type:'welcome',token:session.token,me:member(session),interactionVersion:2,paired:confirmed(session)});snapshot(session.room);
+        send(session,{type:'welcome',token:session.token,me:member(session),interactionVersion:2,dailyInputVersion:1,paired:confirmed(session)});snapshot(session.room);
         if(session.waiting)send(session,{type:'waiting'});
         return;
       }
@@ -161,6 +172,13 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
           s.state.typingBurst=changed?(delta>0?Math.min(6,delta):m.typingCount>0?1:0):previous.typingBurst??0;
         }
         snapshot(r);
+      } else if(m.type==='dailyInput') {
+        if(!confirmed(s))return;
+        const totals=m.totals===null?undefined:sanitizeDailyInput(m.totals);
+        if(m.totals!==null && !totals)return;
+        const before=s.dailyInput;
+        if(before?.day===totals?.day && before?.keys===totals?.keys && before?.movement===totals?.movement)return;
+        s.dailyInput=totals;snapshot(r);
       } else if(m.type==='chat') {
         const target=r?.members.find(x=>x!==s);
         if(!target?.ws){error(s,'配对且对方在线后才能聊天');return;}
@@ -189,7 +207,7 @@ export function createPairServer({host='127.0.0.1',port=1431,origins=[],maxClien
     });
     ws.on('close',()=>{
       clearTimeout(helloTimer);if(!session || session.ws!==ws)return;
-      session.ws=null;session.disconnectedAt=Date.now();session.state=initialState();
+      session.ws=null;session.disconnectedAt=Date.now();session.state=initialState();session.dailyInput=undefined;
       if(session.waiting){const r=session.waiting;r.pending=null;session.waiting=null;snapshot(r);}
       snapshot(session.room);
     });
