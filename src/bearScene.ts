@@ -478,7 +478,7 @@ function drawHead(
       oval(ctx, 137.5, centered ? 109 : 109.5, centered ? 7 : 7.1, 7.2);
     }
     if (phone && phone.browAlpha > 0.01) drawPhoneBrows(ctx, phone.browAlpha);
-    if (gesture?.kind === 'yawn') {
+    if (gesture?.kind === 'yawn' || gesture?.kind === 'rps') {
       drawGestureMouth(ctx, gesture, smile);
     } else if (whistle) {
       drawWhistleMouth(ctx, smile, whistle);
@@ -1016,6 +1016,8 @@ export function drawBearScene(
     drawChairHands(ctx, character, chair);
     ctx.restore();
   }
+  // 猜拳爪子属于人物后层；抬起或收回时，键盘必须把低处的爪子挡住。
+  if (gesture?.kind === 'rps') drawRpsArms(ctx, colors[character].fur, gesture);
   ctx.restore();
 
   // 桌面固定在键盘所在的位置，椅子带着角色移动，脚抬过桌沿才画到前面。
@@ -1041,8 +1043,7 @@ export function drawBearScene(
     ctx.restore();
   }
   // Shoulders tuck under the head; raised arms must not draw a seam across the cheeks.
-  if (gesture?.kind === 'rps') drawRpsArms(ctx, colors[character].fur, gesture);
-  else if (gesture) drawGestureArms(ctx, colors[character].fur, gesture);
+  if (gesture && gesture.kind !== 'rps') drawGestureArms(ctx, colors[character].fur, gesture);
   const head = drawHead(ctx, left, right, bothExtended, neckLift, character, headFacing, rub, sweat, bodyPaths,
     chair?.swivel ?? 0, chair?.headAlign, deskIdle, gazeOffset, life);
   if (gesture) {

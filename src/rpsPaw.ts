@@ -29,13 +29,14 @@ export function drawRpsArms(ctx: CanvasRenderingContext2D, fur: string, pose: Rp
   const fromScene = (px: number, py: number) => [(px - x) * c + (py - y) * s, (py - y) * c - (px - x) * s] as const;
   const [inX, inY] = fromScene(146, 147);
   const [outX, outY] = fromScene(164, 152);
+  const sx=1+0.07*pose.punch,sy=1-0.05*pose.punch;
   // One outline connects shoulder, wrist and changing digits: no seam or floating hand.
   ctx.beginPath();
   ctx.moveTo(inX, inY);
   ctx.quadraticCurveTo(inX * 0.56 - 4, inY * 0.63 + 4, -8, 9);
   for (let i = 0; i < fist.length; i++) {
     const a = fist[i], b = tips[choice][i];
-    ctx.bezierCurveTo(mix(a[0],b[0],open),mix(a[1],b[1],open),mix(a[2],b[2],open),mix(a[3],b[3],open),mix(a[4],b[4],open),mix(a[5],b[5],open));
+    ctx.bezierCurveTo(mix(a[0],b[0],open)*sx,mix(a[1],b[1],open)*sy,mix(a[2],b[2],open)*sx,mix(a[3],b[3],open)*sy,mix(a[4],b[4],open)*sx,mix(a[5],b[5],open)*sy);
   }
   ctx.quadraticCurveTo(outX * 0.43 + 8, outY * 0.6 + 3, outX, outY);
   ctx.fillStyle = fur;
@@ -47,8 +48,11 @@ export function drawRpsArms(ctx: CanvasRenderingContext2D, fur: string, pose: Rp
     ctx.fillStyle = '#ed9e97';
     oval(ctx, 2, -3, 6.1, 4.9);
     for (const [px,py] of [[-10,-17],[0,-25],[10,-21]]) oval(ctx, px, py, 1.9, 2.6);
-  } else if (choice === 'rock') {
-    ctx.globalAlpha *= pose.amount * 0.7;
+  }
+  // All three choices have identical knuckles until the reveal; no visual tell.
+  const knuckles=1-open+(choice==='rock'?open:0);
+  if(knuckles>0){
+    ctx.globalAlpha *= pose.amount * knuckles * 0.7;
     ctx.lineWidth = 1.9;
     ctx.beginPath();
     ctx.moveTo(-6,-5); ctx.quadraticCurveTo(-2,-8,1,-6);

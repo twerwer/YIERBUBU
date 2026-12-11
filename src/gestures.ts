@@ -12,6 +12,7 @@ export function drawGestureTorso(ctx: CanvasRenderingContext2D): Path2D {
 }
 
 export function drawGestureEye(ctx: CanvasRenderingContext2D, x: number, y: number, pose: GesturePose | RpsPose): void {
+  if(pose.kind==='rps' && pose.outcome==='lose'){oval(ctx,x,y,7,mix(7.2,4.5,pose.reaction));return;}
   if (pose.kind === 'think') { oval(ctx,x,y,7,mix(7.2,3.6,pose.amount)); return; }
   if (pose.kind === 'yawn') {
     oval(ctx, x, y, 7, mix(7.2, 0.9, pose.beat));
@@ -97,6 +98,7 @@ export function drawGestureArms(ctx: CanvasRenderingContext2D, fur: string, pose
 export function drawGestureEffects(ctx: CanvasRenderingContext2D, pose: GesturePose | RpsPose): void {
   if (pose.kind === 'water' || pose.kind === 'yawn' || pose.kind === 'think') return;
   ctx.save();
+  const baseAlpha=ctx.globalAlpha;
   ctx.globalAlpha *= pose.effect;
   if (pose.kind === 'rps') {
     ctx.strokeStyle = '#b9824d';
@@ -106,6 +108,12 @@ export function drawGestureEffects(ctx: CanvasRenderingContext2D, pose: GestureP
     ctx.moveTo(x + 23, y - 24); ctx.lineTo(x + 29, y - 30);
     ctx.moveTo(x + 26, y - 11); ctx.lineTo(x + 35, y - 12);
     ctx.stroke();
+    if(pose.outcome==='win'){
+      ctx.globalAlpha=baseAlpha*pose.reaction*0.8;
+      for(const [sx,sy] of [[pose.leftX-20,pose.leftY-16],[pose.leftX-10,pose.leftY-34]]){
+        ctx.beginPath();ctx.moveTo(sx-4,sy);ctx.lineTo(sx+4,sy);ctx.moveTo(sx,sy-4);ctx.lineTo(sx,sy+4);ctx.stroke();
+      }
+    }
   } else if (pose.kind === 'heart') {
     for (let i = 0; i < 3; i++) {
       const age = (pose.progress * 1.65 - i * 0.24);
@@ -132,6 +140,10 @@ export function drawGestureEffects(ctx: CanvasRenderingContext2D, pose: GestureP
 }
 
 export function drawGestureMouth(ctx: CanvasRenderingContext2D, pose: GesturePose | RpsPose, smile: Path2D): void {
+  if(pose.kind==='rps' && pose.outcome==='lose'){
+    ctx.save();ctx.globalAlpha*=1-pose.reaction;ctx.stroke(smile);ctx.restore();
+    ctx.save();ctx.globalAlpha*=pose.reaction;ctx.beginPath();ctx.moveTo(105,118);ctx.quadraticCurveTo(111,113,118,118);ctx.stroke();ctx.restore();return;
+  }
   ctx.save(); ctx.globalAlpha *= 1 - pose.beat; ctx.stroke(smile); ctx.restore();
   ctx.save(); ctx.globalAlpha *= pose.beat;
   ctx.fillStyle = '#673b38'; oval(ctx, 111, 117, 5 + pose.beat * 2, 3 + pose.beat * 7);

@@ -6,7 +6,7 @@
   "scripts": {
     "pair:server": "node server/pair-server.mjs",
     "test:pair": "node --test tests/pair-server.test.mjs tests/pair-typing.test.mjs tests/daily-input.test.mjs tests/update-files.test.mjs",
-    "test:animations": "node --test tests/gesture-motion.test.mjs tests/water-layer.test.mjs",
+    "test:animations": "node --test tests/gesture-motion.test.mjs tests/water-layer.test.mjs tests/rps-motion.test.mjs",
     "test:stickers": "node --test tests/sticker-motion.test.mjs",
     "test:idle": "node --test tests/idle-schedule.test.mjs",
     "test:life": "node --test tests/life-motion.test.mjs",
