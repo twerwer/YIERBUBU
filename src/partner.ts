@@ -20,15 +20,27 @@ const reminderTrigger = document.querySelector<HTMLButtonElement>('#open-reminde
 let shortcutStatus='',shortcutUntil=0;
 const gameTrigger=document.querySelector<HTMLButtonElement>('#partner-games')!;
 const gameList=document.querySelector<HTMLElement>('#partner-game-list')!;
-function showGames(open:boolean){
-  gameList.hidden=!open;
-  gameTrigger.setAttribute('aria-expanded',String(open));
+const tools=document.querySelector<HTMLElement>('#partner-tools')!;
+function showPanel(panel?: HTMLElement){
+  tools.hidden=!!panel;
+  for(const [menu,trigger] of [[gameList,gameTrigger],[reminderPanel,reminderTrigger]] as const){
+    menu.hidden=panel!==menu;
+    trigger.setAttribute('aria-expanded',String(!menu.hidden));
+  }
+  panel?.querySelector('button')?.focus({preventScroll:true});
 }
-gameTrigger.onclick=()=>{closeReminders();showGames(gameList.hidden);};
+function backToTools(){
+  const trigger=gameList.hidden?reminderTrigger:gameTrigger;
+  showPanel();
+  trigger.focus({preventScroll:true});
+}
+gameTrigger.onclick=()=>showPanel(gameList);
+reminderTrigger.onclick=()=>showPanel(reminderPanel);
+document.querySelectorAll('[data-back]').forEach(button=>button.addEventListener('click',backToTools));
 const showPool=mountPoolInvite(document.querySelector<HTMLElement>('#partner-pool')!,poolRequest);
 subscribePool(state=>showPool(state.game));
 document.querySelector<HTMLButtonElement>('#partner-pool-launch')!.onclick=()=>{
-  showGames(false);
+  backToTools();
   const peer=view?.peer;
   if(!peer?.online||Date.now()-view!.at>8000)shortcutStatus='伙伴尚未在线';
   else if(!view?.poolSupported||peer.poolVersion!==1)shortcutStatus='双方和配对服务更新后可玩';
@@ -37,7 +49,7 @@ document.querySelector<HTMLButtonElement>('#partner-pool-launch')!.onclick=()=>{
   shortcutUntil=Date.now()+3000;
 };
 document.querySelector<HTMLButtonElement>('#partner-rps')!.onclick=()=>{
-  showGames(false);gameTrigger.focus({preventScroll:true});
+  backToTools();
   const peer=view?.peer;
   if(!peer?.online || Date.now()-view!.at>8000)shortcutStatus='伙伴尚未在线';
   else if(!view?.rpsSupported || peer.rpsVersion!==1)shortcutStatus='双方和配对服务更新后可玩';
@@ -46,18 +58,10 @@ document.querySelector<HTMLButtonElement>('#partner-rps')!.onclick=()=>{
   else {queueRequest({rps:{op:'invite'}});shortcutStatus='正在邀请伙伴';}
   shortcutUntil=Date.now()+3000;
 };
-function closeReminders(){
-  reminderPanel.hidden=true;reminderTrigger.setAttribute('aria-expanded','false');
-}
-reminderTrigger.onclick=()=>{
-  showGames(false);
-  if(!reminderPanel.hidden){closeReminders();return;}
-  reminderPanel.hidden=false;reminderTrigger.setAttribute('aria-expanded','true');
-};
 reminderPanel.addEventListener('click',event=>{
   const kind=(event.target as HTMLElement).closest('button')?.dataset.remind;
   if(!isPartnerReminder(kind))return;
-  closeReminders();reminderTrigger.focus({preventScroll:true});
+  backToTools();
   const peer=view?.peer;
   if(!peer?.online || Date.now()-view!.at>8000)shortcutStatus='伙伴尚未在线';
   else if(!view?.reminderSupported || peer.reminderVersion!==1)shortcutStatus='双方和配对服务更新后可用';
@@ -66,11 +70,10 @@ reminderPanel.addEventListener('click',event=>{
   shortcutUntil=Date.now()+4000;
 });
 document.addEventListener('pointerdown',event=>{
-  if(event.target instanceof Element && !event.target.closest('nav')){closeReminders();showGames(false);}
+  if(event.target instanceof Element && !event.target.closest('nav'))showPanel();
 });
 document.addEventListener('keydown',event=>{
-  if(event.key==='Escape' && !reminderPanel.hidden){closeReminders();reminderTrigger.focus();}
-  if(event.key==='Escape' && !gameList.hidden){showGames(false);gameTrigger.focus();}
+  if(event.key==='Escape' && tools.hidden)backToTools();
 });
 function queueRequest(request: {kind:InteractionKind} | {reminder:PartnerReminderKind} | {rps:RpsCommand}){
   writeLocal(duoKeys.request,{id:localRequestId(),at:Date.now(),...request} satisfies DesktopPairRequest);
@@ -79,7 +82,8 @@ function refresh(){
   if(readLocal<number|null>(duoKeys.partnerX,null)!==window.screenX)writeLocal(duoKeys.partnerX,window.screenX);
   view=readLocal<DesktopPairView|null>(duoKeys.view,null);
   const count=view?.peer ? view.unread||0 : 0,control=document.querySelector<HTMLButtonElement>('#open-chat')!;
-  control.textContent=count?`新消息 ${count>99?'99+':count}`:'聊天';
+  control.dataset.count=count>99?'99+':String(count);
+  control.title=count?`${count} 条未读消息`:'打开聊天';
   control.setAttribute('aria-label',count?`${count} 条未读消息，打开聊天`:'打开聊天');
   document.body.classList.toggle('has-unread',count>0);
 }

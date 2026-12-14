@@ -1,7 +1,102 @@
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;user-select:none;font:12px/1.4 system-ui,sans-serif;color:#583a2e}canvas{display:block;width:100%;height:100%;outline:none;touch-action:none}#partner-label{position:absolute;bottom:3px;left:0;right:0;text-align:center;pointer-events:none;text-shadow:0 1px 2px #fff,0 0 4px #fff}nav{position:absolute;bottom:22px;left:0;right:0;display:flex;justify-content:center;gap:3px;opacity:0;pointer-events:none}body:hover nav,nav:focus-within{opacity:1;pointer-events:auto}button{font:inherit;border:1px solid #d5b6a6;border-radius:7px;background:#fff8ef;color:inherit;padding:4px 6px;cursor:pointer}
-
-#partner-reminders,#partner-game-list{position:absolute;bottom:calc(100% + 5px);left:50%;transform:translateX(-50%);padding:5px;border:1px solid #dabbaa;border-radius:10px;background:#fff8ef;white-space:nowrap;box-shadow:0 3px 9px #72504426}
-#partner-reminders button,#partner-game-list button{margin:0 2px}
-#partner-pool{position:absolute;z-index:4;top:5px;left:10%;right:10%;background:#fff6e8;border:1px solid #ba9974;border-radius:11px;padding:6px;text-align:center}
-#partner-pool span{display:block;margin-bottom:3px}#partner-pool button+button{margin-left:4px}
-body.has-unread nav{opacity:1;pointer-events:auto}body.has-unread #open-chat{background:#a64f48;color:#fff;border-color:#a64f48;box-shadow:0 2px 8px #a64f4833}
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  font: 12px/1.4 system-ui, "Microsoft YaHei", sans-serif;
+  color: #583a2e;
+}
+canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none }
+#partner-label {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 92%;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: #fffaf0ea;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+nav {
+  position: absolute;
+  bottom: 23px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(324px, calc(100% - 6px));
+  box-sizing: border-box;
+  padding: 3px;
+  border: 1px solid #dfbca7;
+  border-radius: 14px;
+  background: #fffaf3;
+  box-shadow: 0 3px 9px #69381924;
+  opacity: 0;
+  pointer-events: none;
+}
+body:hover nav, nav:focus-within, body.has-unread nav { opacity: 1; pointer-events: auto }
+nav > div:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 2px;
+}
+nav > #partner-reminders:not([hidden]) { grid-template-columns: repeat(4, 1fr) }
+nav > #partner-game-list:not([hidden]) { grid-template-columns: 1fr 2fr 2fr }
+button {
+  font: inherit;
+  color: inherit;
+  border: 1px solid #d5b6a6;
+  border-radius: 8px;
+  background: #fff8ef;
+  padding: 4px 6px;
+  cursor: pointer;
+}
+nav button {
+  border: 0;
+  white-space: nowrap;
+  padding: 5px 0;
+  background: transparent;
+}
+#partner-tools button:nth-child(n+4), nav [data-back] { background: #fae8d9; color: #864a32 }
+nav button:hover, nav button:focus-visible { background: #f9d4bb; outline: 1px solid #cb8968; outline-offset: -1px }
+nav button:active { background: #edb598 }
+body.has-unread #open-chat { position: relative; background: #a64f48; color: white }
+body.has-unread #open-chat::after {
+  content: attr(data-count);
+  position: absolute;
+  right: -3px;
+  top: -10px;
+  padding: 0 3px;
+  font: bold 10px/13px system-ui;
+  border: 1px solid white;
+  border-radius: 8px;
+  background: #a64f48;
+}
+#partner-pool { position:absolute;z-index:4;top:5px;left:10%;right:10%;background:#fff6e8;border:1px solid #ba9974;border-radius:11px;padding:6px;text-align:center }
+#partner-pool span { display:block;margin-bottom:3px }
+#partner-pool button+button { margin-left:4px }
+@media (max-width: 279px) {
+  nav button { padding: 2px 0 }
+}
+@media (max-width: 195px) {
+  nav > div:not([hidden]) { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+}
+@media (max-width: 175px) {
+  nav { bottom: 18px; font-size: 11px; padding: 2px; border-radius: 9px }
+  nav button { padding: 1px 0 }
+  #partner-label { font-size: 10px }
+  nav > #partner-game-list:not([hidden]) { grid-template-columns: 1fr 1fr }
+  #partner-game-list [data-back] { grid-column: 1 / -1 }
+}
+@media (max-width: 125px) {
+  nav { bottom: 2px; width: calc(100% - 2px); padding: 1px; font-size: 10px }
+  nav > #partner-reminders:not([hidden]) { grid-template-columns: 1fr 1fr }
+  #partner-pool-launch span { display: none }
+  body.has-unread #open-chat::after { display: none }
+  nav button { padding: 0 }
+  body:hover #partner-label, body.has-unread #partner-label, body:has(nav:focus-within) #partner-label { visibility: hidden }
+}

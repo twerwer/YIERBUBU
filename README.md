@@ -2,14 +2,29 @@
   <img src="src-tauri/icons/icon.png" alt="" width="80" />
   <h1>YIERBUBU · 双人陪伴版</h1>
   <p>两台电脑，一间小屋。你敲键盘时，另一边的布布也会跟着忙起来。</p>
-  <p><a href="https://github.com/twerwer/YIERBUBU/releases/download/v0.3.0/YIERBUBU_0.3.0_x64-setup.exe"><strong>下载 Windows x64 版</strong></a> · <a href="https://github.com/twerwer/YIERBUBU/releases/download/v0.3.0/YIERBUBU-scenes.html">下载离线小剧场</a> · <a href="server/README.md">自建配对服务</a></p>
+  <p><strong><a href="http://101.201.237.12:9000/duo.html">在线试用双人房间</a></strong>　·　<a href="https://github.com/twerwer/YIERBUBU/releases/download/v0.3.1/YIERBUBU_0.3.1_x64-setup.exe">下载 Windows x64 版</a>　·　<a href="https://github.com/twerwer/YIERBUBU/releases/download/v0.3.1/YIERBUBU-scenes.html">离线小剧场</a></p>
+  <sub>由 twerwer 维护的非官方社区分支，基于 <a href="https://github.com/RedIce007/YIERBUBU">RedIce007/YIERBUBU</a> 开发</sub>
 </div>
 
-这是由 [twerwer](https://github.com/twerwer/YIERBUBU) 维护的**非官方社区分支**，基于 [RedIce007/YIERBUBU](https://github.com/RedIce007/YIERBUBU) 开发。原作让一二和布布在同一台电脑上轮流陪你打字。这个版本保留了单人桌宠，增加了跨设备配对，两个人可以各自带着一只桌宠，互相打招呼、约一段专注时间，或在睡前道声晚安。
+## 先和朋友试一试
 
-![双人小剧场中的互道晚安，一二和布布戴着睡帽入睡](docs/demos/together-night.png)
+| 想体验什么 | 从这里开始 |
+| --- | --- |
+| 两个人在线玩 | [打开网页试用](http://101.201.237.12:9000/duo.html)，无需安装。体验配对、互发提醒、猜拳和台球 |
+| 一个人看动画 | [下载离线小剧场](https://github.com/twerwer/YIERBUBU/releases/download/v0.3.1/YIERBUBU-scenes.html)，用浏览器打开，预览 8 段互动和 3 项共同活动 |
+| 让桌宠常驻桌面 | [安装 Windows 版](https://github.com/twerwer/YIERBUBU/releases/latest)，使用悬浮工具栏和键鼠联动 |
 
-*离线小剧场把双方画面并排展示。下载 `YIERBUBU-scenes.html` 后用浏览器打开，无需安装或配对。可以交换发起方、拖动进度条、自动轮播。演示中的专注倒计时缩短为 3 秒。*
+**网页配对**　两人分别打开试用页，填写昵称。一方点「创建房间」，把 9 位邀请码私发给对方。另一方点「加入房间」，输入邀请码，房主确认即可。一个人也能用普通窗口和无痕窗口分别扮演双方。
+
+**桌面端试用地址**　打开「双人房间 → 连接设置」，服务地址填写 `ws://101.201.237.12:9000/pair`。
+
+> [!IMPORTANT]
+> 试用服使用明文 HTTP 和 WS，请使用临时昵称，勿发送隐私信息。当前试用服暂未启用双人小剧场和共同活动，想体验完整联机功能可[自建同版本服务](server/README.md)。
+
+<p align="center">
+  <img src="docs/demos/together-night.png" width="720" alt="离线小剧场，互道晚安" /><br />
+  <sub>互道晚安 · 离线演示支持交换发起方、拖动进度和自动轮播，专注计时缩短为 3 秒。</sub>
+</p>
 
 ## 和原项目有什么不同
 
@@ -19,12 +34,18 @@
 | 想打个招呼 | 在本机摸头、触发动作 | 发消息、隔空击掌、投喂奶茶，提醒对方喝水、吃饭或下班 |
 | 一起休息 | 单人桌宠自由待机 | 双人小剧场、猜拳、台球、共同活动 |
 
-## 第一次配对
+## 桌面端使用指南
 
-1. 双方从[本分支的发布页](https://github.com/twerwer/YIERBUBU/releases/latest)下载桌面版。v0.3.0 提供 Windows x64 安装包和 SHA256 校验文件。macOS 和 Ubuntu 用户可以从源码构建，或先下载离线小剧场。只想单人使用，启动桌面版后即可停在这一步。
+<p align="center">
+  <img src="docs/demos/partner-tools.png" width="260" alt="伙伴工具栏，六个按钮横向排列" />　
+  <img src="docs/demos/partner-reminders.png" width="260" alt="在同一位置选择喝水、吃饭或下班提醒" /><br />
+  <sub>伙伴工具栏 · 点“提醒”就能看到喝水、吃饭、下班三个选项。</sub>
+</p>
+
+1. 双方从[本分支的发布页](https://github.com/twerwer/YIERBUBU/releases/latest)下载桌面版。v0.3.1 提供 Windows x64 安装包和 SHA256 校验文件。macOS 和 Ubuntu 用户可以从源码构建，或先下载离线小剧场。只想单人使用，启动桌面版后即可停在这一步。
 2. 各自右键桌宠，打开 **双人房间**，填写昵称、选择角色。在 **连接设置** 里确认双方使用同一个服务地址。
 3. 一方点击 **创建房间**，私下把 9 位邀请码发给对方。另一方在 10 分钟内点击 **加入房间** 并输入邀请码。房主确认昵称后点击 **同意配对**。
-4. 在聊天区打开 **动作**，选择小剧场，或从 **一起做点事** 发出邀请。
+4. 鼠标移到伙伴上方，点击 **提醒** 或 **游戏**。子菜单在原位展开，点 **返回** 或按 Esc 回到工具栏。使用同版本配对服务时，还能在聊天区打开 **动作**，选择小剧场或邀请伙伴一起专注。
 
 > 安装前请留意，本分支沿用原作的应用名称和部分应用标识，安装可能覆盖已有版本或共用设置。若已安装原版，建议先备份配置。新互动需要双方客户端和配对服务都支持，按钮不可用时请先核对三端版本。
 
