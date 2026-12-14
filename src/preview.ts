@@ -11,7 +11,9 @@ const speed=get<HTMLSelectElement>('speed'), compare=get<HTMLInputElement>('comp
 const timeline=get<HTMLInputElement>('timeline'), input=get<HTMLInputElement>('time-input'), play=get<HTMLButtonElement>('play');
 const status=get('preview-status'), recover=get<HTMLButtonElement>('recover'), normal=get<HTMLButtonElement>('normal');
 const canvases = { 一二:get<HTMLCanvasElement>('canvas-yier'), 布布:get<HTMLCanvasElement>('canvas-bubu') };
-let action=previewActions.find(item=>item.id==='water')!, time=1800, interruptedAt:number|null=null;
+const previewParams=new URLSearchParams(location.search);
+let action=previewActions.find(item=>item.id===previewParams.get('action'))??previewActions.find(item=>item.id==='water')!;
+let time=previewParams.has('time')?seekTime(Number(previewParams.get('time')),action.coreMs):1800, interruptedAt:number|null=null;
 let playing=false, raf:number|undefined, previous:number|null=null, waitingForAssets=false;
 
 for(const group of new Set(previewActions.map(item=>item.group))) {
@@ -94,5 +96,6 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden){stop();draw();}});
 redrawWhenExitLoads(draw);
 preloadStickers();draw();
+if(previewParams.get('play')==='1')start();
 // Refresh paused frames only while an asynchronous atlas is still loading.
 window.setInterval(()=>{if(!document.hidden && !playing && waitingForAssets)draw();},250);

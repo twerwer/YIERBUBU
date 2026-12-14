@@ -1,0 +1,5 @@
+{
+  "focus": {"label":"一起专注","animationMs":4800,"minutes":[5,25,45]},
+  "off": {"label":"一起下班","animationMs":5100},
+  "night": {"label":"互道晚安","animationMs":3300}
+}

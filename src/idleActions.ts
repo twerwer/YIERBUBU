@@ -76,6 +76,7 @@ interface PhonePose {
 }
 
 interface SleepPose {
+  nightCap?:boolean;
   sleepPose: number;
   pawFold: number;
   headDx: number;

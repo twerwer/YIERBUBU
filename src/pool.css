@@ -1,0 +1,10 @@
+:root{color-scheme:dark;font:15px/1.4 system-ui,"Microsoft YaHei",sans-serif;color:#f6efdc;background:#172720}
+*{box-sizing:border-box}body{margin:0}main{max-width:1040px;margin:auto;padding:13px 18px 9px}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+h1{font-size:23px;margin:1px 0 0}small,.keys{color:#a9bcaa}button{font:inherit;color:inherit;background:#2c4035;border:1px solid #7d8d6d;padding:5px 11px;border-radius:8px;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}#pool-score{margin:6px auto 0;display:grid;grid-template-columns:1fr auto 1fr;gap:14px;max-width:430px;text-align:center;align-items:center}
+#pool-score span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pool-score strong{font-size:23px;font-variant-numeric:tabular-nums;color:#f5cf87;letter-spacing:.12em}
+#pool-turn{text-align:center;margin:2px 0 6px}#pool-table{display:block;width:min(100%,calc(max(140px,100vh - 170px) * 1.8427));height:auto;margin:auto;touch-action:none;cursor:crosshair;border-radius:20px;outline-offset:-4px}
+#pool-table:focus-visible{outline:2px solid #e4c687}
+#pool-help,.keys{text-align:center;margin:5px 0;font-size:12px}

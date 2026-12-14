@@ -67,6 +67,7 @@ export function addCanvasKeyProjection(
   character: Character,
   devicesFacePet: boolean,
   keyboardLayout: KeyboardLayout,
+  startedAt = performance.now(),
 ): void {
   const cap = createKeycapProjection(key, character, devicesFacePet, keyboardLayout);
   if (projections.length >= maxProjections) releaseCanvas(projections.shift()?.cap.canvas);
@@ -75,7 +76,7 @@ export function addCanvasKeyProjection(
     cap,
     beam: character === '一二' ? cap.light.released : '#fff',
     shadow: character === '一二' ? cap.light.pressed : '#adbac8',
-    startedAt: performance.now(),
+    startedAt,
   });
 }
 

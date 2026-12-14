@@ -1,3 +1,4 @@
+import {drawDeskDecoration} from './appearance';
 import {
   drawKeyboard, keyboardCenterX, referenceKeyPoint, typingShiftFor,
   type Facing, type KeyboardLayout, type KeyPlacement,
@@ -18,6 +19,10 @@ import { drawNoodleCupAndArms, drawNoodleEye, drawNoodleTorso } from './noodle';
 import { drawDrumstickOverlay } from './drumstick';
 import { drawGestureArms, drawGestureEffects, drawGestureEye, drawGestureMouth, drawGestureTorso } from './gestures';
 import type { LifePose } from './lifeMotion';
+import type { RpsPose } from './rpsMotion';
+import { drawRpsArms } from './rpsPaw';
+
+type SceneIdlePose = BearIdlePose | { kind: 'rps'; pose: RpsPose };
 
 export const scene = { width: 600, height: 500 };
 
@@ -297,7 +302,7 @@ function drawHead(
   ctx: CanvasRenderingContext2D, left: PawPose, right: PawPose | null,
   bothExtended: number, neckLift: number, character: Character, facing: Facing, rub: HeadRubMotion,
   sweat: SweatMotion | null, bodyPaths: readonly Path2D[] | undefined, gather = 0, align = 0,
-  deskIdle?: BearIdlePose | null, gazeOffset?: Point, life?: LifePose,
+  deskIdle?: SceneIdlePose | null, gazeOffset?: Point, life?: LifePose,
 ): HeadRenderResult {
   const rightReach = right?.reach ?? 0;
   const rightTurn = rightReach * (right?.headTurn ?? 0);
@@ -329,7 +334,7 @@ function drawHead(
   const eatPose = noodle ?? drumstick;
   const sleep = deskIdle?.kind === 'sleep' ? deskIdle.pose : null;
   const whistle = deskIdle?.kind === 'whistle' ? deskIdle.pose : null;
-  const gesture = deskIdle && (deskIdle.kind === 'wave' || deskIdle.kind === 'heart' || deskIdle.kind === 'dance' || deskIdle.kind === 'yawn' || deskIdle.kind === 'water' || deskIdle.kind === 'think') ? deskIdle.pose : null;
+  const gesture = deskIdle && (deskIdle.kind === 'wave' || deskIdle.kind === 'heart' || deskIdle.kind === 'dance' || deskIdle.kind === 'yawn' || deskIdle.kind === 'water' || deskIdle.kind === 'think' || deskIdle.kind === 'rps') ? deskIdle.pose : null;
   const nosePick = deskIdle?.kind === 'nosePick' && deskIdle.pose.expression > 0.003 ? deskIdle.pose : null;
   const idleDx = phone ? phone.hunch * 1.4 + phone.headExtraX : tea ? tea.headDx : boba ? boba.headDx : sleep ? sleep.headDx : gesture?.headDx ?? 0;
   const idleDy = phone ? phone.hunch * 10.2 + phone.headExtraY : tea ? tea.headDy : boba ? boba.headDy
@@ -473,7 +478,7 @@ function drawHead(
       oval(ctx, 137.5, centered ? 109 : 109.5, centered ? 7 : 7.1, 7.2);
     }
     if (phone && phone.browAlpha > 0.01) drawPhoneBrows(ctx, phone.browAlpha);
-    if (gesture?.kind === 'yawn') {
+    if (gesture?.kind === 'yawn' || gesture?.kind === 'rps') {
       drawGestureMouth(ctx, gesture, smile);
     } else if (whistle) {
       drawWhistleMouth(ctx, smile, whistle);
@@ -508,9 +513,30 @@ function drawHead(
     ctx.restore();
     drawRubbingPaw(ctx, rub, character);
   }
+  if (sleep?.nightCap) drawNightCap(ctx,character,sleep.sleepPose);
   if (whistle) drawWhistleNotes(ctx, whistle, 1 - rub.amount);
   ctx.restore();
   return { hitArea, transform, paths };
+}
+
+function drawNightCap(ctx:CanvasRenderingContext2D,character:Character,settle:number){
+  ctx.save();
+  ctx.globalAlpha*=smoothStep(settle*3);
+  ctx.translate(120,42-20*(1-settle));
+  ctx.rotate(-0.12+0.15*settle);
+  ctx.lineWidth=3;ctx.lineJoin='round';ctx.strokeStyle='#512e30';
+  ctx.fillStyle=character==='一二'?'#f49aaf':'#94b8e0';
+  ctx.beginPath();ctx.moveTo(-45,5);
+  ctx.bezierCurveTo(-33,-47,28,-53,56,-13);
+  ctx.quadraticCurveTo(46,-18,32,-16);
+  ctx.lineTo(43,6);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.fillStyle='#fff5d9';
+  oval(ctx,55,-12,9,9);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(-46,-2);ctx.quadraticCurveTo(-4,-17,43,-2);
+  ctx.quadraticCurveTo(50,5,43,12);ctx.quadraticCurveTo(0,-1,-45,12);
+  ctx.quadraticCurveTo(-52,5,-46,-2);ctx.fill();ctx.stroke();
+  for(const [x,y] of [[-20,-17],[-4,-26],[19,-19]])oval(ctx,x,y,3,3);
+  ctx.restore();
 }
 
 function shoulderUnderHead(shoulder: Point, control: Point, overlap: number): Point {
@@ -815,6 +841,7 @@ export function drawWorkstation(
   ctx.save();
   ctx.globalAlpha *= opacity;
   drawKeyboard(ctx, pressDepths, character, devicesFacePet, keyboardLayout);
+  drawDeskDecoration(ctx);
   drawMouse(ctx, mouse, character === '一二', devicesFacePet, mouseButtons);
   ctx.restore();
 }
@@ -822,7 +849,7 @@ export function drawWorkstation(
 export function drawBearScene(
   ctx: CanvasRenderingContext2D, leftMotion: PawMotion | null, rightMotion: PawMotion | null,
   workstation: Workstation, character: Character, facing: Facing, rub: HeadRubMotion,
-  sweat: SweatMotion | null, chair?: ChairMotion, workstationOpacity = 1, deskIdle?: BearIdlePose | null,
+  sweat: SweatMotion | null, chair?: ChairMotion, workstationOpacity = 1, deskIdle?: SceneIdlePose | null,
   characterOnly = false, gazeOffset?: Point, typingLean = 0, life?: LifePose,
 ): HeadHitArea {
   const { mouse } = workstation;
@@ -834,7 +861,7 @@ export function drawBearScene(
   const drumstick = deskIdle?.kind === 'drumstick' ? deskIdle.pose : null;
   const sleep = deskIdle?.kind === 'sleep' ? deskIdle.pose : null;
   const nosePick = deskIdle?.kind === 'nosePick' ? deskIdle.pose : null;
-  const gesture = deskIdle && (deskIdle.kind === 'wave' || deskIdle.kind === 'heart' || deskIdle.kind === 'dance' || deskIdle.kind === 'yawn' || deskIdle.kind === 'water') ? deskIdle.pose : null;
+  const gesture = deskIdle && (deskIdle.kind === 'wave' || deskIdle.kind === 'heart' || deskIdle.kind === 'dance' || deskIdle.kind === 'yawn' || deskIdle.kind === 'water' || deskIdle.kind === 'rps') ? deskIdle.pose : null;
   const idleBusy = phone ? phone.pawBlend : tea ? tea.armReach : boba ? boba.armReach : noodle ? noodle.armReach : drumstick ? drumstick.armReach : sleep ? sleep.pawFold : gesture?.amount ?? 0;
   const pawFree = 1 - idleBusy;
   const leftReach = smoothStep(leftMotion?.swing ?? 0) * pawFree;
@@ -1010,6 +1037,8 @@ export function drawBearScene(
     drawChairHands(ctx, character, chair);
     ctx.restore();
   }
+  // 猜拳爪子属于人物后层；抬起或收回时，键盘必须把低处的爪子挡住。
+  if (gesture?.kind === 'rps') drawRpsArms(ctx, colors[character].fur, gesture);
   ctx.restore();
 
   // 桌面固定在键盘所在的位置，椅子带着角色移动，脚抬过桌沿才画到前面。
@@ -1035,7 +1064,7 @@ export function drawBearScene(
     ctx.restore();
   }
   // Shoulders tuck under the head; raised arms must not draw a seam across the cheeks.
-  if (gesture) drawGestureArms(ctx, colors[character].fur, gesture);
+  if (gesture && gesture.kind !== 'rps') drawGestureArms(ctx, colors[character].fur, gesture);
   const head = drawHead(ctx, left, right, bothExtended, neckLift, character, headFacing, rub, sweat, bodyPaths,
     chair?.swivel ?? 0, chair?.headAlign, deskIdle, gazeOffset, life);
   if (gesture) {

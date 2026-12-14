@@ -43,6 +43,32 @@ enum PetAction {
     Reset,
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+const TOTALS_INTERVAL_MS: u32 = 1_000;
+
+#[cfg(any(windows, target_os = "macos"))]
+#[derive(Clone, Default, Serialize)]
+struct InputTotals {
+    keys: u32,
+    movement: f64,
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+impl InputTotals {
+    fn press(&mut self) {
+        self.keys += 1;
+    }
+
+    fn move_by(&mut self, dx: f64, dy: f64) {
+        // Sum segment lengths; motion in opposite directions must not cancel.
+        self.movement += dx.hypot(dy);
+    }
+
+    fn emit(self, app: &AppHandle) {
+        let _ = app.emit_to(EventTarget::window("main"), "pet-input-totals", self);
+    }
+}
+
 impl PetAction {
     fn emit(&self, app: &AppHandle) {
         let _ = app.emit_to(EventTarget::window("main"), "pet-input", self);

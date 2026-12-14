@@ -1,16 +1,82 @@
 import './partner.css';
+import {mountPoolInvite,poolRequest,subscribePool} from './poolState';
+import { showPetSpeech } from './petSpeech';
+import type { RpsCommand } from './rpsGame';
+import { rpsFrame } from './rpsMotion';
 import {drawDuoMember} from './duoRenderer';
 import {preloadStickers} from './stickerPlayer';
-import {readLocal,writeLocal} from './companion';
-import {duoKeys,type DesktopPairView,type InteractionKind} from './duoTypes';
+import {localRequestId,readLocal,writeLocal} from './companion';
+import {duoKeys,type DesktopPairView,type InteractionKind,type DesktopPairRequest} from './duoTypes';
+import {isPartnerReminder,normalizePresence,presenceLabels,type PartnerReminderKind} from './presence';
 import {tauri,petDragThreshold,startPetDragging,type PetPreferences,type PetSettings} from './desktopApi';
 
 const canvas=document.querySelector<HTMLCanvasElement>('#partner-scene')!;
 const ctx=canvas.getContext('2d')!;
 const label=document.querySelector<HTMLElement>('#partner-label')!;
 const bubble=document.querySelector<HTMLElement>('#partner-chat')!;
-let view:DesktopPairView|null=null,lastFrame=0;
+let view:DesktopPairView|null=null,lastFrame=0,keyProjection=false;
+const reminderPanel = document.querySelector<HTMLElement>('#partner-reminders')!;
+const reminderTrigger = document.querySelector<HTMLButtonElement>('#open-reminders')!;
+let shortcutStatus='',shortcutUntil=0;
+const gameTrigger=document.querySelector<HTMLButtonElement>('#partner-games')!;
+const gameList=document.querySelector<HTMLElement>('#partner-game-list')!;
+function showGames(open:boolean){
+  gameList.hidden=!open;
+  gameTrigger.setAttribute('aria-expanded',String(open));
+}
+gameTrigger.onclick=()=>{closeReminders();showGames(gameList.hidden);};
+const showPool=mountPoolInvite(document.querySelector<HTMLElement>('#partner-pool')!,poolRequest);
+subscribePool(state=>showPool(state.game));
+document.querySelector<HTMLButtonElement>('#partner-pool-launch')!.onclick=()=>{
+  showGames(false);
+  const peer=view?.peer;
+  if(!peer?.online||Date.now()-view!.at>8000)shortcutStatus='伙伴尚未在线';
+  else if(!view?.poolSupported||peer.poolVersion!==1)shortcutStatus='双方和配对服务更新后可玩';
+  else if(!peer.acceptInteractions)shortcutStatus='伙伴开启了免打扰';
+  else {poolRequest({op:'invite'});return;}
+  shortcutUntil=Date.now()+3000;
+};
+document.querySelector<HTMLButtonElement>('#partner-rps')!.onclick=()=>{
+  showGames(false);gameTrigger.focus({preventScroll:true});
+  const peer=view?.peer;
+  if(!peer?.online || Date.now()-view!.at>8000)shortcutStatus='伙伴尚未在线';
+  else if(!view?.rpsSupported || peer.rpsVersion!==1)shortcutStatus='双方和配对服务更新后可玩';
+  else if(!peer.acceptInteractions)shortcutStatus='伙伴开启了免打扰';
+  else if(view.rps && view.rps.phase!=='done')shortcutStatus='已有一局在进行';
+  else {queueRequest({rps:{op:'invite'}});shortcutStatus='正在邀请伙伴';}
+  shortcutUntil=Date.now()+3000;
+};
+function closeReminders(){
+  reminderPanel.hidden=true;reminderTrigger.setAttribute('aria-expanded','false');
+}
+reminderTrigger.onclick=()=>{
+  showGames(false);
+  if(!reminderPanel.hidden){closeReminders();return;}
+  reminderPanel.hidden=false;reminderTrigger.setAttribute('aria-expanded','true');
+};
+reminderPanel.addEventListener('click',event=>{
+  const kind=(event.target as HTMLElement).closest('button')?.dataset.remind;
+  if(!isPartnerReminder(kind))return;
+  closeReminders();reminderTrigger.focus({preventScroll:true});
+  const peer=view?.peer;
+  if(!peer?.online || Date.now()-view!.at>8000)shortcutStatus='伙伴尚未在线';
+  else if(!view?.reminderSupported || peer.reminderVersion!==1)shortcutStatus='双方和配对服务更新后可用';
+  else if(!peer.acceptInteractions)shortcutStatus='伙伴开启了免打扰';
+  else { queueRequest({reminder:kind});return; }
+  shortcutUntil=Date.now()+4000;
+});
+document.addEventListener('pointerdown',event=>{
+  if(event.target instanceof Element && !event.target.closest('nav')){closeReminders();showGames(false);}
+});
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape' && !reminderPanel.hidden){closeReminders();reminderTrigger.focus();}
+  if(event.key==='Escape' && !gameList.hidden){showGames(false);gameTrigger.focus();}
+});
+function queueRequest(request: {kind:InteractionKind} | {reminder:PartnerReminderKind} | {rps:RpsCommand}){
+  writeLocal(duoKeys.request,{id:localRequestId(),at:Date.now(),...request} satisfies DesktopPairRequest);
+}
 function refresh(){
+  if(readLocal<number|null>(duoKeys.partnerX,null)!==window.screenX)writeLocal(duoKeys.partnerX,window.screenX);
   view=readLocal<DesktopPairView|null>(duoKeys.view,null);
   const count=view?.peer ? view.unread||0 : 0,control=document.querySelector<HTMLButtonElement>('#open-chat')!;
   control.textContent=count?`新消息 ${count>99?'99+':count}`:'聊天';
@@ -21,11 +87,14 @@ window.addEventListener('storage',e=>{if(e.key===duoKeys.view)refresh();});
 window.setInterval(refresh,500);refresh();preloadStickers();
 function sendInteraction(kind:InteractionKind){
   if(!view?.peer?.online || Date.now()-view.at>8000){label.textContent='小伙伴离线了';return;}
-  writeLocal(duoKeys.request,{id:`${Date.now()}-${Math.random()}`,kind,at:Date.now()});
+  queueRequest({kind});
 }
 function openChat(){void tauri?.core.invoke('open_duo_window',{mode:'chat'});}
 if(tauri){
-  const appearance=(preferences:PetPreferences)=>{document.body.style.opacity=String(preferences.opacity/100);};
+  const appearance=(preferences:PetPreferences)=>{
+    document.body.style.opacity=String(preferences.opacity/100);
+    keyProjection=preferences.keyProjection;
+  };
   void tauri.core.invoke<PetSettings>('get_pet_settings').then(settings=>appearance(settings.preferences));
   void tauri.window.getCurrentWindow().listen<PetPreferences>('pet-preferences',({payload})=>appearance(payload));
 }
@@ -56,14 +125,17 @@ window.addEventListener('blur',()=>{tap=null;});
 function frame(time:number){
   requestAnimationFrame(frame);if(time-lastFrame<33 || document.hidden)return;lastFrame=time;
   const peer=view?.peer;
-  if(!peer){ctx.clearRect(0,0,canvas.width,canvas.height);label.textContent='等待配对';bubble.hidden=true;return;}
+  if(!peer){ctx.clearRect(0,0,canvas.width,canvas.height);label.textContent='等待配对';showPetSpeech(bubble);return;}
   const now=Date.now()+view!.serverOffset,online=peer.online && Date.now()-view!.at<8000;
   const message=view!.bubbles.find(x=>x.from===peer.id && x.expiresAt>now);
   ctx.globalAlpha=online?1:0.5;
-  drawDuoMember(ctx,{...peer,online},now,view!.reactions.find(x=>x.target===peer.id),!message);ctx.globalAlpha=1;
-  const caption=`${peer.name} · ${online?'在线':'离线'}`;
+  drawDuoMember(ctx,{...peer,online},now,view!.reactions.find(x=>x.target===peer.id),{
+    together:view?.together,scene:view?.scene,dir:view?.selfOnLeft?-1:1,showThought:!message,keyProjection,rps:rpsFrame(view?.rps,now,'other'),
+  });ctx.globalAlpha=1;
+  const result=view?.reminderStatus;
+  const caption=shortcutUntil>Date.now()?shortcutStatus:result && result.until>Date.now()?result.text
+    : `${peer.name} · ${online?presenceLabels[normalizePresence(peer.state.mode)]:'离线'}`;
   if(label.textContent!==caption)label.textContent=caption;
-  bubble.hidden=!message;
-  if(bubble.textContent!==(message?.text??''))bubble.textContent=message?.text??'';
+  showPetSpeech(bubble, message?.text);
 }
 requestAnimationFrame(frame);

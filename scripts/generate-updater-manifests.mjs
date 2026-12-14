@@ -19,8 +19,9 @@ function printUsage() {
   --tag <vX.Y.Z>         Release Tag（默认 v<version>）
   --notes <text>         更新说明文本
   --notes-file <path>    从文件读取更新说明（优先于 --notes）
-  --github-repo <o/r>    GitHub 仓库（默认 RedIce007/YIERBUBU）
-  --gitcode-repo <o/r>   GitCode 仓库（默认 RedIce007/YIERBUBU）
+  --github-repo <o/r>    GitHub 仓库（默认 twerwer/YIERBUBU）
+  --gitcode-repo <o/r>   指定 GitCode 镜像仓库时额外生成清单
+  --base-url <url>       阿里云更新目录的公网地址，额外生成 latest-aliyun.json
   --sync-repo            同时把 latest-gitcode.json 写入仓库 updater/latest-gitcode.json
   --allow-partial        允许仅包含部分平台产物（默认要求三端齐全）
   -h, --help             显示帮助
@@ -35,10 +36,11 @@ function parseArgs(argv) {
     tag: '',
     notes: '',
     notesFile: '',
-    githubRepo: 'RedIce007/YIERBUBU',
-    gitcodeRepo: 'RedIce007/YIERBUBU',
+    githubRepo: 'twerwer/YIERBUBU',
+    gitcodeRepo: '',
     syncRepo: false,
     allowPartial: false,
+    baseUrl: '',
   };
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -57,6 +59,9 @@ function parseArgs(argv) {
       }
       i += 1;
       switch (arg) {
+        case '--base-url':
+          args.baseUrl = value;
+          break;
         case '--dir':
           args.dir = value;
           break;
@@ -206,7 +211,8 @@ function main() {
     buildUrl: (fileName) =>
       `https://github.com/${args.githubRepo}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(fileName)}`,
   });
-  const gitcodeManifest = buildManifest({
+  if (args.syncRepo && !args.gitcodeRepo) throw new Error('--sync-repo 需要指定 --gitcode-repo');
+  const gitcodeManifest = args.gitcodeRepo && buildManifest({
     version,
     notes,
     pubDate,
@@ -221,10 +227,19 @@ function main() {
   const githubOut = path.join(outDir, 'latest.json');
   const gitcodeOut = path.join(outDir, 'latest-gitcode.json');
   fs.writeFileSync(githubOut, `${JSON.stringify(githubManifest, null, 2)}\n`, 'utf8');
-  fs.writeFileSync(gitcodeOut, `${JSON.stringify(gitcodeManifest, null, 2)}\n`, 'utf8');
+  if (gitcodeManifest) fs.writeFileSync(gitcodeOut, `${JSON.stringify(gitcodeManifest, null, 2)}\n`, 'utf8');
+  if (args.baseUrl) {
+    const base = new URL(args.baseUrl.endsWith('/') ? args.baseUrl : `${args.baseUrl}/`);
+    if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
+      throw new Error('--base-url 必须是没有凭据、查询参数或片段的 HTTP(S) 更新目录');
+    }
+    const manifest = buildManifest({version, notes, pubDate, pairs,
+      buildUrl: fileName => new URL(encodeURIComponent(fileName), base).href});
+    fs.writeFileSync(path.join(outDir, 'latest-aliyun.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  }
 
   console.log(`已生成 GitHub 清单:  ${githubOut}`);
-  console.log(`已生成 GitCode 清单: ${gitcodeOut}`);
+  if (gitcodeManifest) console.log(`已生成 GitCode 清单: ${gitcodeOut}`);
 
   if (args.syncRepo) {
     const repoGitcodePath = path.join(repoRoot, 'updater', 'latest-gitcode.json');

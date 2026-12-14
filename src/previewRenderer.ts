@@ -20,18 +20,34 @@ import { mouseHomeFor } from './mouse';
 import { keyboardCenterX } from './keyboard';
 import { stickerSpecs, stickerDurationMs, stickerPoseAt, stickerExitPoseAt, type StickerSpec } from './stickerMotion';
 import { drawThoughtScene } from './thought';
+import { rpsChoices, type RpsChoice } from './rpsGame';
+import { rpsMotionMs, rpsPoseAt, type RpsOutcome } from './rpsMotion';
+import {isScene,partnerActions,type SceneKind} from './duoTypes';
+import {drawSceneRole} from './sceneRenderer';
 
 export interface PreviewAction {
   id: string; label: string; group: string; coreMs: number; frameMs: number;
+  rps?: RpsChoice;
+  scene?: SceneKind;
+  rpsOutcome?: RpsOutcome;
   desk?: DeskIdlePose['kind']; owner?: Character; sticker?: StickerSpec;
 }
 const desk = (id: DeskIdlePose['kind'], label: string, coreMs: number, owner?: Character): PreviewAction => ({id,label,coreMs,owner,desk:id,frameMs:1000/30,group:'工位动作'});
 export const previewActions: PreviewAction[] = [
+  ...Object.keys(partnerActions).filter(isScene).map(scene=>({
+    id:scene,scene,label:partnerActions[scene].label,group:'双人小剧场',coreMs:partnerActions[scene].ms,frameMs:1000/30,
+  })),
   {id:'life',label:'默认小动作',group:'默认与出入场',coreMs:36000,frameMs:50},
   {id:'entrance',label:'出场',group:'默认与出入场',coreMs:entranceMs,frameMs:1000/30},
   {id:'exit',label:'蹬桌下班',group:'默认与出入场',coreMs:exitMs,frameMs:1000/30},
   {id:'switch',label:'角色交班',group:'默认与出入场',coreMs:characterSwitchMs,frameMs:1000/30},
   ...Object.entries(gestureDurations).map(([id,duration]) => desk(id as DeskIdlePose['kind'], ({wave:'挥手',heart:'双手比心',dance:'开心摇摆',yawn:'打哈欠',water:'喝水',think:'托腮'} as Record<string,string>)[id],duration)),
+  ...(Object.entries(rpsChoices) as [RpsChoice, {label:string}][]).map(([rps,{label}])=>({
+    id:'rps-'+rps,label:'猜拳 · '+label,group:'双人游戏',coreMs:rpsMotionMs,frameMs:1000/30,rps,
+  })),
+  ...([{rps:'scissors',rpsOutcome:'win',label:'获胜庆祝'},{rps:'rock',rpsOutcome:'lose',label:'输了也没关系'},{rps:'paper',rpsOutcome:'draw',label:'平局回应'}] as const).map(item=>({
+    ...item,id:'rps-'+item.rpsOutcome,label:'猜拳 · '+item.label,group:'双人游戏',coreMs:rpsMotionMs,frameMs:1000/30,
+  })),
   desk('tea','喝热茶',teaDurationMs), desk('boba','喝奶茶',bobaDurationMs),
   desk('noodle','吃泡面',noodleDurationMs), desk('drumstick','吃鸡腿',drumstickDurationMs),
   desk('stretch','伸懒腰',stretchDurationMs), desk('whistle','吹口哨',whistleDurationMs),
@@ -69,6 +85,14 @@ export function renderPreview(ctx: CanvasRenderingContext2D, action: PreviewActi
   const exitTime = interruptedAt !== null ? time : time-action.coreMs;
   if (action.owner && action.owner !== character) {
     rest(); message=`此动作仅适用于${action.owner}`;
+  } else if (action.scene) {
+    const lead=character==='一二';
+    drawSceneRole(ctx,workstation,character,action.scene,time,lead,lead?1:-1);
+    message=lead?'发起方':'回应方';
+  } else if (action.rps) {
+    const pose = rpsPoseAt(action.rps, time, action.rpsOutcome);
+    if (pose) drawBearScene(ctx,null,null,workstation,character,'left',{x:0,y:0,amount:0},null,undefined,1,{kind:'rps',pose});
+    else rest();
   } else if (action.sticker) {
     const spec=action.sticker;
     const from=stickerPoseAt(spec, Math.min(sourceTime,action.coreMs-1));

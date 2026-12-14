@@ -4,3 +4,13 @@
 /src-tauri/target/
 /src-tauri/gen/
 /pair-data/
+/.update-diagnostics/
+/_*.bmp
+/_crop.py
+/_pw.py
+/_shot.py
+/_wins.py
+/_verify_pair.mjs
+/双人小剧场.html
+*.key
+.env

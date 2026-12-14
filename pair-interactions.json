@@ -1,4 +1,12 @@
 {
+  "kissPass": {"label":"飞吻","ms":4100,"group":"双人小剧场","scene":"manual"},
+  "milkPass": {"label":"投喂奶茶","ms":5200,"group":"双人小剧场","scene":"manual"},
+  "snatch": {"label":"抢鸡腿","ms":4600,"group":"双人小剧场","scene":"manual"},
+  "highFive": {"label":"隔空击掌","ms":3200,"group":"双人小剧场","scene":"manual"},
+  "glance": {"label":"偷偷看你","ms":4500,"group":"双人小剧场","scene":"idle"},
+  "chainYawn": {"label":"哈欠传染","ms":5700,"group":"双人小剧场","scene":"idle"},
+  "duet": {"label":"一起摇摆","ms":6000,"group":"双人小剧场","scene":"idle"},
+  "caught": {"label":"摸鱼被发现","ms":5600,"group":"双人小剧场","scene":"idle"},
   "pet": {"label":"摸摸头","ms":2400,"group":"互动"},
   "poke": {"label":"戳戳脸","ms":1800,"group":"互动"},
   "heart": {"label":"双手比心","ms":4560,"group":"互动"},

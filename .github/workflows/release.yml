@@ -15,6 +15,30 @@ permissions:
   contents: write
 
 jobs:
+  preview:
+    name: Test and publish offline preview
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run demo:scenes
+      - run: mv 双人小剧场.html YIERBUBU-scenes.html
+      - name: Publish preview and release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: YIERBUBU · 双人陪伴版 ${{ github.ref_name }}
+          body_path: docs/release-notes.md
+          files: YIERBUBU-scenes.html
+          fail_on_unmatched_files: true
+
   build-windows:
     runs-on: windows-latest
     steps:
@@ -75,7 +99,7 @@ jobs:
 
   build-macos:
     name: Build macOS universal DMG
-    runs-on: macos-latest
+    runs-on: macos-26-intel
 
     steps:
       - name: Checkout repository
@@ -171,9 +195,13 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs:
+      - preview
       - build-windows
       - build-macos
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && startsWith(github.ref, 'refs/tags/v') &&
+      needs.preview.result == 'success' &&
+      (needs.build-windows.result == 'success' || needs.build-macos.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - name: Download all installer artifacts
@@ -191,5 +219,5 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          fail_on_unmatched_files: true
           files: final-assets/*
