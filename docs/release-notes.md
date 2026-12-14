@@ -8,6 +8,6 @@
 
 **先看效果**　下载附件 `YIERBUBU-scenes.html`，保存后用浏览器打开即可离线体验 11 个场景。
 
-**安装桌面版**　Windows x64 选择 `-setup.exe`，macOS 选择 `_universal.dmg`，Ubuntu amd64 选择 `.deb`。各平台包在构建完成后陆续附上。安装可能覆盖已安装的原版，请先备份配置。
+**安装桌面版**　Windows x64 下载 `YIERBUBU_0.3.0_x64-setup.exe`。安装可能覆盖已安装的原版，请先备份配置。离线演示和安装包的 SHA256 值见 `SHA256SUMS.txt`。本次未提供 macOS 和 Ubuntu 安装包，可从源码构建。
 
 **开始联机**　右键桌宠打开「双人房间」。双方客户端和配对服务均需支持新功能。预设服务使用明文 WS，请勿发送敏感信息。[查看配对与自建服务说明](https://github.com/twerwer/YIERBUBU/tree/v0.3.0#第一次配对)

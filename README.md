@@ -2,7 +2,7 @@
   <img src="src-tauri/icons/icon.png" alt="" width="80" />
   <h1>YIERBUBU · 双人陪伴版</h1>
   <p>两台电脑，一间小屋。你敲键盘时，另一边的布布也会跟着忙起来。</p>
-  <p><a href="https://github.com/twerwer/YIERBUBU/releases/latest"><strong>下载安装包</strong></a> · <a href="https://github.com/twerwer/YIERBUBU/releases/latest/download/YIERBUBU-scenes.html">下载离线小剧场</a> · <a href="server/README.md">自建配对服务</a></p>
+  <p><a href="https://github.com/twerwer/YIERBUBU/releases/download/v0.3.0/YIERBUBU_0.3.0_x64-setup.exe"><strong>下载 Windows x64 版</strong></a> · <a href="https://github.com/twerwer/YIERBUBU/releases/download/v0.3.0/YIERBUBU-scenes.html">下载离线小剧场</a> · <a href="server/README.md">自建配对服务</a></p>
 </div>
 
 这是由 [twerwer](https://github.com/twerwer/YIERBUBU) 维护的**非官方社区分支**，基于 [RedIce007/YIERBUBU](https://github.com/RedIce007/YIERBUBU) 开发。原作让一二和布布在同一台电脑上轮流陪你打字。这个版本保留了单人桌宠，增加了跨设备配对，两个人可以各自带着一只桌宠，互相打招呼、约一段专注时间，或在睡前道声晚安。
@@ -21,7 +21,7 @@
 
 ## 第一次配对
 
-1. 双方从[本分支的发布页](https://github.com/twerwer/YIERBUBU/releases/latest)下载对应系统的安装包。Windows x64 选 `-setup.exe`，macOS 选 `_universal.dmg`，Ubuntu amd64 选 `.deb`。只想单人使用，启动后即可停在这一步。
+1. 双方从[本分支的发布页](https://github.com/twerwer/YIERBUBU/releases/latest)下载桌面版。v0.3.0 提供 Windows x64 安装包和 SHA256 校验文件。macOS 和 Ubuntu 用户可以从源码构建，或先下载离线小剧场。只想单人使用，启动桌面版后即可停在这一步。
 2. 各自右键桌宠，打开 **双人房间**，填写昵称、选择角色。在 **连接设置** 里确认双方使用同一个服务地址。
 3. 一方点击 **创建房间**，私下把 9 位邀请码发给对方。另一方在 10 分钟内点击 **加入房间** 并输入邀请码。房主确认昵称后点击 **同意配对**。
 4. 在聊天区打开 **动作**，选择小剧场，或从 **一起做点事** 发出邀请。
